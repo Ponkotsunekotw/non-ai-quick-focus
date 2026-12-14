@@ -148,6 +148,9 @@
   const fatigueTimeValue = document.getElementById('fatigueTimeValue');
   const contrastWeightSlider = document.getElementById('contrastWeightSlider');
   const contrastWeightValue = document.getElementById('contrastWeightValue');
+  const priorityList = document.getElementById('priorityList');
+  const neighborRangeSlider = document.getElementById('neighborRangeSlider');
+  const neighborRangeValue = document.getElementById('neighborRangeValue');
   const chkCircularCutout = document.getElementById('chkCircularCutout');
   const chkAutoInvertBg = document.getElementById('chkAutoInvertBg');
   const bgInvertRatioSlider = document.getElementById('bgInvertRatioSlider');
@@ -202,6 +205,13 @@
     nextTrackId: 1,
     primaryTrackId: null,
     primaryLockedUntil: 0,
+    priorityWeights: {
+      contrast: 1.50,
+      novelty: 1.20,
+      pan: 0.95,
+      neighbor: 0.70,
+      sizeCenter: 0.45,
+    },
     panDx: 0,
     panDy: 0,
     panStreak: 0,
@@ -1440,25 +1450,31 @@
     };
   }
 
-  // Compute attention priority score (separated for inverted-background mode vs normal/pan mode)
+  // Compute attention priority score & per-factor breakdown (separated for inverted-background mode vs normal/pan mode)
   function computeRegionPriority(reg, existingTracks) {
     const maxCenterDist = Math.hypot(DISPLAY_W * 0.5, DISPLAY_H * 0.5);
     const distToCenter = Math.hypot(reg.cx - DISPLAY_W * 0.5, reg.cy - DISPLAY_H * 0.5);
     const centerScore = Math.max(0, 1.0 - distToCenter / maxCenterDist);
     const sizeScore = Math.min(1.0, (reg.pixelCount || 10) / 1600);
 
-    // Separate scoring for moving-background / stationary-foreground inversion mode:
-    // purely reward largest stationary island + center proximity (no contrast/pan/fatigue bias)
+    // Separate scoring for moving-background / stationary-foreground inversion mode
     if (state.bgInverted) {
-      return 0.55 * sizeScore + 0.45 * centerScore;
+      const total = 0.55 * sizeScore + 0.45 * centerScore;
+      return {
+        total,
+        breakdown: { contrast: 0, pan: 0, neighbor: 0, sizeCenter: total, isInverted: true, sizeScore, centerScore },
+      };
     }
+
+    const w = state.priorityWeights;
+    const neighborPad = parseInt(neighborRangeSlider.value, 10) || 90;
 
     // Neighbor bonus: regions near an existing active focus zone gain focus more easily
     let neighborBonus = 0;
     for (const tr of existingTracks) {
       if (tr.isDefaultCenter) continue;
       const dist = Math.hypot(reg.cx - tr.cx, reg.cy - tr.cy);
-      const neighborRange = tr.radius + reg.radius + 90;
+      const neighborRange = tr.radius + reg.radius + neighborPad;
       if (dist <= neighborRange) {
         const proximity = 1.0 - dist / neighborRange;
         const bonus = proximity * (0.25 + 0.15 * tr.attention);
@@ -1474,7 +1490,6 @@
         const panStrength = Math.min(1.0, (panMag - 2.0) / 8.0);
         const wx = Math.abs(state.panDx) / panMag;
         const wy = Math.abs(state.panDy) / panMag;
-        // panDx > 0 means background shifted right -> camera panned LEFT -> new scene enters from LEFT (cx near 0)
         const scoreX = state.panDx >= 0 ? (1.0 - reg.cx / DISPLAY_W) : (reg.cx / DISPLAY_W);
         const scoreY = state.panDy >= 0 ? (1.0 - reg.cy / DISPLAY_H) : (reg.cy / DISPLAY_H);
         const incomingScore = wx * scoreX + wy * scoreY;
@@ -1482,11 +1497,17 @@
       }
     }
 
-    // Human-eye perceptual luminance + opponent-color contrast salience bonus
     const contrastWeight = parseFloat(contrastWeightSlider.value) || 0;
-    const contrastBonus = contrastWeight * 1.15 * (reg.contrastScore || 0);
+    const contrastVal = contrastWeight * 0.85 * (reg.contrastScore || 0) * w.contrast;
+    const panVal = incomingEdgeBonus * w.pan;
+    const neighborVal = neighborBonus * w.neighbor;
+    const sizeCenterVal = (0.30 * sizeScore + 0.25 * centerScore) * w.sizeCenter;
 
-    return Math.min(2.4, 0.25 * sizeScore + 0.20 * centerScore + neighborBonus + incomingEdgeBonus + contrastBonus);
+    const total = Math.min(2.6, contrastVal + panVal + neighborVal + sizeCenterVal);
+    return {
+      total,
+      breakdown: { contrast: contrastVal, pan: panVal, neighbor: neighborVal, sizeCenter: sizeCenterVal, isInverted: false, sizeScore, centerScore },
+    };
   }
 
   // Merge adjacent focus tracks so nearby regions are combined into one cutout
@@ -1561,15 +1582,15 @@
     let tracks = state.focusTracks.filter((tr) => !tr.isDefaultCenter);
     const matchedTrackIndices = new Set();
 
-    // Pre-compute priority for each detected region
-    const scoredRegions = detectedRegions.map((reg) => ({
-      reg,
-      priority: computeRegionPriority(reg, tracks),
-    }));
+    // Pre-compute priority & breakdown for each detected region
+    const scoredRegions = detectedRegions.map((reg) => {
+      const res = computeRegionPriority(reg, tracks);
+      return { reg, priority: res.total, breakdown: res.breakdown };
+    });
     const maxPriority = scoredRegions.reduce((m, item) => Math.max(m, item.priority), 0.01);
 
     // Match new detections to existing tracks
-    for (const { reg, priority } of scoredRegions) {
+    for (const { reg, priority, breakdown } of scoredRegions) {
       let bestIdx = -1;
       let bestDist = Infinity;
 
@@ -1610,6 +1631,7 @@
         tr.w = tr.w * (1 - alpha) + reg.w * alpha;
         tr.h = tr.h * (1 - alpha) + reg.h * alpha;
         tr.priority = priority;
+        tr.breakdown = breakdown;
         tr.pixelCount = reg.pixelCount;
 
         if (useShrinkBuffer && tr.hull && tr.hull.length >= 3) {
@@ -1698,6 +1720,7 @@
           h: reg.h,
           attention: isTrueSudden ? 1.0 : Math.max(0.65, 1.0 - inheritedFatigue * 0.52),
           priority,
+          breakdown,
           fatigue: inheritedFatigue,
           onsetBoost,
           salience: priority * (1 - inheritedFatigue * 0.65) + onsetBoost,
@@ -1730,11 +1753,31 @@
       state.primaryLockedUntil = 0;
       tracks = [createDefaultCenterTrack()];
     } else {
-      // Compute effective salience for each track
+      // Compute effective salience & primary reason for each track
+      const wNovelty = state.priorityWeights.novelty || 1.0;
       tracks.forEach((tr) => {
         const fatigueFactor = 1 - (tr.fatigue || 0) * 0.65;
-        const onset = tr.onsetBoost || 0;
+        const onset = (tr.onsetBoost || 0) * wNovelty;
         tr.salience = ((tr.priority || 0.2) * fatigueFactor + onset) * Math.max(0.25, tr.attention);
+
+        if (tr.isDefaultCenter) {
+          tr.primaryReason = '無變化預設中心 5%';
+        } else if (state.bgInverted) {
+          tr.primaryReason = '相對靜止前景';
+        } else if (now - (tr.lastActiveAt || now) > 120 && tr.id === state.primaryTrackId && now < state.primaryLockedUntil) {
+          tr.primaryReason = '主專注鎖定停留';
+        } else {
+          const bd = tr.breakdown || {};
+          const candidates = [
+            { key: '突發新目標', val: onset },
+            { key: '高對比顯著', val: bd.contrast || 0 },
+            { key: '鏡頭轉向新側', val: bd.pan || 0 },
+            { key: '鄰近延續加成', val: bd.neighbor || 0 },
+            { key: (bd.sizeScore || 0) >= (bd.centerScore || 0) ? '大面積變動' : '中心位置優先', val: bd.sizeCenter || 0 },
+          ];
+          candidates.sort((a, b) => b.val - a.val);
+          tr.primaryReason = candidates[0].val > 0.02 ? candidates[0].key : '顯著性綜合最高';
+        }
       });
 
       // Find best challenger by salience
@@ -2142,6 +2185,10 @@
         ? '★ 預設中心 5%'
         : `${tr.isPrimary ? '★ 主專注 ' : ''}區域 #${tr.id}`;
 
+      const reasonHtml = tr.isPrimary
+        ? `<div class="primary-reason-tag">主因：${tr.primaryReason || (tr.isDefaultCenter ? '無變化預設中心 5%' : '綜合顯著最高')}</div>`
+        : '';
+
       const meta = document.createElement('div');
       meta.className = 'cutout-meta';
       meta.innerHTML = `
@@ -2150,6 +2197,7 @@
           <span>專注度 ${pct}%</span>
         </div>
         <div>中心: (${Math.round(tr.cx)}, ${Math.round(tr.cy)}) · ${cw}×${ch}px</div>
+        ${reasonHtml}
         <div class="attention-bar">
           <div class="attention-bar-fill${tr.isPrimary ? ' primary-fill' : ''}" style="width:${pct}%"></div>
         </div>
@@ -2398,6 +2446,40 @@
   stationaryCapSlider.addEventListener('input', () => {
     stationaryCapValue.textContent = stationaryCapSlider.value;
   });
+
+  neighborRangeSlider.addEventListener('input', () => {
+    neighborRangeValue.textContent = `${neighborRangeSlider.value} px`;
+  });
+
+  // Priority List reordering (top = highest weight)
+  const RANK_WEIGHTS = [1.50, 1.20, 0.95, 0.70, 0.45];
+  function syncPriorityWeights() {
+    const items = Array.from(priorityList.querySelectorAll('.priority-item'));
+    items.forEach((item, idx) => {
+      const factor = item.dataset.factor;
+      const weight = RANK_WEIGHTS[idx] || 0.45;
+      state.priorityWeights[factor] = weight;
+      const rankEl = item.querySelector('.priority-rank');
+      const weightEl = item.querySelector('.priority-weight');
+      if (rankEl) rankEl.textContent = String(idx + 1);
+      if (weightEl) weightEl.textContent = `${weight.toFixed(2)}x`;
+    });
+  }
+
+  priorityList.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-move');
+    if (!btn) return;
+    const item = btn.closest('.priority-item');
+    if (!item) return;
+    if (btn.dataset.dir === 'up' && item.previousElementSibling) {
+      priorityList.insertBefore(item, item.previousElementSibling);
+      syncPriorityWeights();
+    } else if (btn.dataset.dir === 'down' && item.nextElementSibling) {
+      priorityList.insertBefore(item.nextElementSibling, item);
+      syncPriorityWeights();
+    }
+  });
+  syncPriorityWeights();
 
   btnCaptureCutouts.addEventListener('click', captureSnapshots);
   btnExportJson.addEventListener('click', exportCutoutsJson);

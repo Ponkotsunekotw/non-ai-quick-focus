@@ -281,6 +281,71 @@
 
           <div class="field">
             <div class="field-header">
+              <label>專注度優先級排序 (越靠上越優先)</label>
+            </div>
+            <div class="priority-list" id="priorityList">
+              <div class="priority-item" data-factor="contrast">
+                <span class="priority-rank">1</span>
+                <span class="priority-name">對比度顯著性</span>
+                <span class="priority-weight">1.50x</span>
+                <div class="priority-btns">
+                  <button type="button" class="btn-move" data-dir="up" title="上移">▲</button>
+                  <button type="button" class="btn-move" data-dir="down" title="下移">▼</button>
+                </div>
+              </div>
+              <div class="priority-item" data-factor="novelty">
+                <span class="priority-rank">2</span>
+                <span class="priority-name">突發新目標 / 疲勞抑制</span>
+                <span class="priority-weight">1.20x</span>
+                <div class="priority-btns">
+                  <button type="button" class="btn-move" data-dir="up" title="上移">▲</button>
+                  <button type="button" class="btn-move" data-dir="down" title="下移">▼</button>
+                </div>
+              </div>
+              <div class="priority-item" data-factor="pan">
+                <span class="priority-rank">3</span>
+                <span class="priority-name">鏡頭轉向新進入側</span>
+                <span class="priority-weight">0.95x</span>
+                <div class="priority-btns">
+                  <button type="button" class="btn-move" data-dir="up" title="上移">▲</button>
+                  <button type="button" class="btn-move" data-dir="down" title="下移">▼</button>
+                </div>
+              </div>
+              <div class="priority-item" data-factor="neighbor">
+                <span class="priority-rank">4</span>
+                <span class="priority-name">鄰近專注延續加成</span>
+                <span class="priority-weight">0.70x</span>
+                <div class="priority-btns">
+                  <button type="button" class="btn-move" data-dir="up" title="上移">▲</button>
+                  <button type="button" class="btn-move" data-dir="down" title="下移">▼</button>
+                </div>
+              </div>
+              <div class="priority-item" data-factor="sizeCenter">
+                <span class="priority-rank">5</span>
+                <span class="priority-name">面積大小與中心接近度</span>
+                <span class="priority-weight">0.45x</span>
+                <div class="priority-btns">
+                  <button type="button" class="btn-move" data-dir="up" title="上移">▲</button>
+                  <button type="button" class="btn-move" data-dir="down" title="下移">▼</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="neighborRangeSlider">鄰近區域加成範圍 (Neighbor)</label>
+              <span class="value-pill" id="neighborRangeValue">90 px</span>
+            </div>
+            <input type="range" id="neighborRangeSlider" min="20" max="250" value="90" step="10" />
+            <div class="range-hints">
+              <span>緊鄰 (20 px)</span>
+              <span>廣域 (250 px)</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
               <label for="decayTimeSlider">專注區緩降時間 (Decay)</label>
               <span class="value-pill" id="decayTimeValue">1.5 s</span>
             </div>
