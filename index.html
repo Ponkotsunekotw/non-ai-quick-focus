@@ -197,17 +197,44 @@
             </p>
           </div>
 
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkEIS" checked />
+              <span>啟用底層 EIS 電子防抖 (±6px 消除手抖)</span>
+            </label>
+          </div>
+
           <div class="field">
-            <label for="antiJitterSelect">電子防抖與邊緣抑噪 (EIS)</label>
-            <select id="antiJitterSelect">
-              <option value="eis_auto" selected>EIS 電子防抖 + 動態 5×5 密度抹除 (推薦)</option>
-              <option value="eis_only">僅底層 EIS 電子防抖 (±6px)</option>
-              <option value="auto">僅動態 5×5 密度抹除 (只刪不膨脹)</option>
+            <label for="densityFilterSelect">5×5 局部密度抹除模式 (只刪不膨脹)</label>
+            <select id="densityFilterSelect">
+              <option value="auto" selected>動態自動 (大面積/細邊觸發)</option>
+              <option value="always">常開 (每幀執行)</option>
               <option value="off">關閉</option>
             </select>
-            <p class="help-text">
-              先透過底層 EIS 消除微幅手抖；若偵測到大面積覆蓋、多區分散或中空細邊輪廓，動態啟動 5×5 局部密度過濾（只抹除稀疏細邊、不做膨脹避免大色塊暈點）。
-            </p>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="densityThreshSlider">5×5 鄰域密度門檻 (保留像素數)</label>
+              <span class="value-pill" id="densityThreshValue">14 / 25</span>
+            </div>
+            <input type="range" id="densityThreshSlider" min="6" max="23" value="14" step="1" />
+            <div class="range-hints">
+              <span>寬鬆保留 (6)</span>
+              <span>僅留核心 (23)</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="densityCovSlider">動態密度觸發覆蓋率</label>
+              <span class="value-pill" id="densityCovValue">50%</span>
+            </div>
+            <input type="range" id="densityCovSlider" min="20" max="90" value="50" step="5" />
+            <div class="range-hints">
+              <span>易觸發 (20%)</span>
+              <span>全屏才觸發 (90%)</span>
+            </div>
           </div>
 
           <div class="checkbox-row">

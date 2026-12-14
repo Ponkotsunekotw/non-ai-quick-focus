@@ -119,7 +119,12 @@
   const mergeDistValue = document.getElementById('mergeDistValue');
   const frameGapSlider = document.getElementById('frameGapSlider');
   const frameGapValue = document.getElementById('frameGapValue');
-  const antiJitterSelect = document.getElementById('antiJitterSelect');
+  const chkEIS = document.getElementById('chkEIS');
+  const densityFilterSelect = document.getElementById('densityFilterSelect');
+  const densityThreshSlider = document.getElementById('densityThreshSlider');
+  const densityThreshValue = document.getElementById('densityThreshValue');
+  const densityCovSlider = document.getElementById('densityCovSlider');
+  const densityCovValue = document.getElementById('densityCovValue');
 
   const viewModeSelect = document.getElementById('viewModeSelect');
   const diffSourceSelect = document.getElementById('diffSourceSelect');
@@ -762,8 +767,7 @@
       : 0.04;
     const useAvgDiff = diffSourceSelect.value === 'avg';
 
-    const antiJitterMode = antiJitterSelect.value;
-    const useEIS = (antiJitterMode === 'eis_auto' || antiJitterMode === 'eis_only') && !state.refLocked;
+    const useEIS = chkEIS.checked && !state.refLocked;
     let eisDx = 0;
     let eisDy = 0;
     let curr = rawCurr;
@@ -1101,16 +1105,19 @@
         }
       };
 
-      const antiJitterMode = antiJitterSelect.value;
-      if (antiJitterMode === 'standard' || antiJitterMode === 'strong') {
-        runAntiJitterDensityFilter(antiJitterMode === 'strong' ? 19 : 14);
+      const densityMode = densityFilterSelect.value;
+      const densityThresh = parseInt(densityThreshSlider.value, 10) || 14;
+      const densityCovThresh = (parseInt(densityCovSlider.value, 10) || 50) / 100;
+
+      if (densityMode === 'always') {
+        runAntiJitterDensityFilter(densityThresh);
       }
 
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic 5x5 Density Filter: trigger based on full-frame coverage, multi-region scatter, or thin-edge outline density
-      if ((antiJitterMode === 'auto' || antiJitterMode === 'eis_auto') && regions.length > 0) {
+      // Dynamic 5x5 Density Filter: trigger based on coverage threshold, multi-region scatter, or thin-edge outline density
+      if (densityMode === 'auto' && regions.length > 0) {
         let maxCov = 0;
         let totalCov = 0;
         let hasThinEdgeOutline = false;
@@ -1125,8 +1132,8 @@
           }
         }
         const manyScattered = regions.length >= 5 && rawChangedRatio < 0.16;
-        if (maxCov >= 0.50 || totalCov >= 0.55 || hasThinEdgeOutline || manyScattered) {
-          runAntiJitterDensityFilter(14);
+        if (maxCov >= densityCovThresh || totalCov >= densityCovThresh + 0.05 || hasThinEdgeOutline || manyScattered) {
+          runAntiJitterDensityFilter(densityThresh);
           regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
         }
       }
@@ -2341,6 +2348,14 @@
   frameGapSlider.addEventListener('input', () => {
     const gap = parseInt(frameGapSlider.value, 10) || 1;
     frameGapValue.textContent = `${gap} 幀 (t-${gap})`;
+  });
+
+  densityThreshSlider.addEventListener('input', () => {
+    densityThreshValue.textContent = `${densityThreshSlider.value} / 25`;
+  });
+
+  densityCovSlider.addEventListener('input', () => {
+    densityCovValue.textContent = `${densityCovSlider.value}%`;
   });
 
   simNoiseSlider.addEventListener('input', () => {
