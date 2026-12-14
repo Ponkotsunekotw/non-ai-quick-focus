@@ -1571,7 +1571,15 @@
         const prevCx = tr.cx;
         const prevCy = tr.cy;
 
-        const alpha = 0.55;
+        // Shrink buffer: if new region is inside the old focus region and significantly smaller,
+        // damp the contraction smoothly (alpha = 0.12) instead of snapping down abruptly
+        const distToOld = Math.hypot(reg.cx - tr.cx, reg.cy - tr.cy);
+        const isInsideOld = distToOld + reg.radius <= tr.radius * 1.15;
+        const isMuchSmaller = reg.radius < tr.radius * 0.78 || (reg.w * reg.h) < (tr.w * tr.h) * 0.60;
+        const useShrinkBuffer = isInsideOld && isMuchSmaller;
+        const alpha = useShrinkBuffer ? 0.12 : 0.55;
+        const oldRadius = tr.radius || 1;
+
         tr.cx = tr.cx * (1 - alpha) + reg.cx * alpha;
         tr.cy = tr.cy * (1 - alpha) + reg.cy * alpha;
         tr.radius = tr.radius * (1 - alpha) + reg.radius * alpha;
@@ -1581,7 +1589,16 @@
         tr.h = tr.h * (1 - alpha) + reg.h * alpha;
         tr.priority = priority;
         tr.pixelCount = reg.pixelCount;
-        tr.hull = reg.hull || tr.hull;
+
+        if (useShrinkBuffer && tr.hull && tr.hull.length >= 3) {
+          const shrinkRatio = Math.max(0.5, tr.radius / oldRadius);
+          tr.hull = tr.hull.map((pt) => ({
+            x: reg.cx + (pt.x - reg.cx) * shrinkRatio,
+            y: reg.cy + (pt.y - reg.cy) * shrinkRatio,
+          }));
+        } else {
+          tr.hull = reg.hull || tr.hull;
+        }
 
         // Motion Predictability: compare current displacement with EMA velocity vector
         const dx = tr.cx - prevCx;
