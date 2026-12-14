@@ -184,6 +184,18 @@
 
           <div class="field">
             <div class="field-header">
+              <label for="hullPadSlider">橡皮筋柔性外擴 (Hull Pad)</label>
+              <span class="value-pill" id="hullPadValue">8 px</span>
+            </div>
+            <input type="range" id="hullPadSlider" min="0" max="40" value="8" step="1" />
+            <div class="range-hints">
+              <span>緊貼邊緣 (0 px)</span>
+              <span>寬鬆外擴 (40 px)</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
               <label for="frameGapSlider">對比幀差步長 (Frame Gap)</label>
               <span class="value-pill" id="frameGapValue">2 幀 (t-2)</span>
             </div>
@@ -205,7 +217,7 @@
           </div>
 
           <div class="field">
-            <label for="densityFilterSelect">5×5 局部密度抹除模式 (只刪不膨脹)</label>
+            <label for="densityFilterSelect">K×K 局部密度抹除模式 (只刪不膨脹)</label>
             <select id="densityFilterSelect">
               <option value="auto" selected>動態自動 (大面積/細邊觸發)</option>
               <option value="always">常開 (每幀執行)</option>
@@ -215,13 +227,26 @@
 
           <div class="field">
             <div class="field-header">
-              <label for="densityThreshSlider">5×5 鄰域密度門檻 (保留像素數)</label>
-              <span class="value-pill" id="densityThreshValue">14 / 25</span>
+              <label for="densityKernelSlider">相鄰區域核大小 (Kernel Size)</label>
+              <span class="value-pill" id="densityKernelValue">5 × 5 (25 px)</span>
             </div>
-            <input type="range" id="densityThreshSlider" min="6" max="23" value="14" step="1" />
+            <input type="range" id="densityKernelSlider" min="3" max="9" value="5" step="1" />
             <div class="range-hints">
-              <span>寬鬆保留 (6)</span>
-              <span>僅留核心 (23)</span>
+              <span>3 × 3</span>
+              <span>6 × 6</span>
+              <span>9 × 9</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-header">
+              <label for="densityThreshSlider">鄰域密度保留比例 (門檻)</label>
+              <span class="value-pill" id="densityThreshValue">56% (14/25)</span>
+            </div>
+            <input type="range" id="densityThreshSlider" min="20" max="90" value="56" step="2" />
+            <div class="range-hints">
+              <span>寬鬆保留 (20%)</span>
+              <span>僅留核心 (90%)</span>
             </div>
           </div>
 

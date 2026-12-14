@@ -117,10 +117,14 @@
   const minAreaValue = document.getElementById('minAreaValue');
   const mergeDistSlider = document.getElementById('mergeDistSlider');
   const mergeDistValue = document.getElementById('mergeDistValue');
+  const hullPadSlider = document.getElementById('hullPadSlider');
+  const hullPadValue = document.getElementById('hullPadValue');
   const frameGapSlider = document.getElementById('frameGapSlider');
   const frameGapValue = document.getElementById('frameGapValue');
   const chkEIS = document.getElementById('chkEIS');
   const densityFilterSelect = document.getElementById('densityFilterSelect');
+  const densityKernelSlider = document.getElementById('densityKernelSlider');
+  const densityKernelValue = document.getElementById('densityKernelValue');
   const densityThreshSlider = document.getElementById('densityThreshSlider');
   const densityThreshValue = document.getElementById('densityThreshValue');
   const densityCovSlider = document.getElementById('densityCovSlider');
@@ -1070,35 +1074,44 @@
         }
       }
 
-      // Separable 5x5 Local Density Filter (NO dilation):
-      // erases sparse 1-2px jitter edges while keeping surviving pixels at their exact original positions
-      const runAntiJitterDensityFilter = (densityThresh = 14) => {
+      // Separable KxK Local Density Filter (supports 3x3, 4x4, 5x5, 6x6...9x9, NO dilation):
+      // erases sparse jitter edges while keeping surviving pixels at their exact original positions
+      const runAntiJitterDensityFilter = (kernelSize = 5, densityPct = 56) => {
+        const K = Math.max(3, Math.min(9, kernelSize | 0));
+        const halfBack = Math.floor((K - 1) / 2);
+        const halfFwd = K - 1 - halfBack;
+        const minPixels = Math.max(1, Math.round(K * K * (densityPct / 100)));
+
         horizSum.fill(0);
 
-        // 1. Horizontal 5-tap sum
+        // 1. Horizontal K-tap sum
         for (let y = 0; y < ANALYZE_H; y++) {
           const rowOff = y * ANALYZE_W;
-          for (let x = 2; x < ANALYZE_W - 2; x++) {
+          for (let x = halfBack; x < ANALYZE_W - halfFwd; x++) {
             const p = rowOff + x;
-            horizSum[p] =
-              binaryMask[p - 2] + binaryMask[p - 1] + binaryMask[p] + binaryMask[p + 1] + binaryMask[p + 2];
+            let s = 0;
+            for (let dx = -halfBack; dx <= halfFwd; dx++) {
+              s += binaryMask[p + dx];
+            }
+            horizSum[p] = s;
           }
         }
 
-        // 2. Vertical 5-tap sum -> keep pixel only if 5x5 neighborhood has >= densityThresh active pixels
+        // 2. Vertical K-tap sum -> keep pixel only if KxK neighborhood has >= minPixels active pixels
         changedPixelCount = 0;
         for (let y = 0; y < ANALYZE_H; y++) {
           const rowOff = y * ANALYZE_W;
-          const inBoundsY = y >= 2 && y < ANALYZE_H - 2;
+          const inBoundsY = y >= halfBack && y < ANALYZE_H - halfFwd;
           for (let x = 0; x < ANALYZE_W; x++) {
             const p = rowOff + x;
             const i = p * 4;
             let keep = 0;
-            if (inBoundsY && x >= 2 && x < ANALYZE_W - 2 && binaryMask[p] === 1) {
-              const sum5x5 =
-                horizSum[p - ANALYZE_W * 2] + horizSum[p - ANALYZE_W] + horizSum[p] +
-                horizSum[p + ANALYZE_W] + horizSum[p + ANALYZE_W * 2];
-              if (sum5x5 >= densityThresh) keep = 1;
+            if (inBoundsY && x >= halfBack && x < ANALYZE_W - halfFwd && binaryMask[p] === 1) {
+              let sumKxK = 0;
+              for (let dy = -halfBack; dy <= halfFwd; dy++) {
+                sumKxK += horizSum[p + dy * ANALYZE_W];
+              }
+              if (sumKxK >= minPixels) keep = 1;
             }
             binaryMask[p] = keep;
             if (keep) {
@@ -1116,17 +1129,18 @@
       };
 
       const densityMode = densityFilterSelect.value;
-      const densityThresh = parseInt(densityThreshSlider.value, 10) || 14;
+      const densityKernel = parseInt(densityKernelSlider.value, 10) || 5;
+      const densityPct = parseInt(densityThreshSlider.value, 10) || 56;
       const densityCovThresh = (parseInt(densityCovSlider.value, 10) || 50) / 100;
 
       if (densityMode === 'always') {
-        runAntiJitterDensityFilter(densityThresh);
+        runAntiJitterDensityFilter(densityKernel, densityPct);
       }
 
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic 5x5 Density Filter: trigger based on coverage threshold, multi-region scatter, or thin-edge outline density
+      // Dynamic KxK Density Filter: trigger based on coverage threshold, multi-region scatter, or thin-edge outline density
       if (densityMode === 'auto' && regions.length > 0) {
         let maxCov = 0;
         let totalCov = 0;
@@ -1143,7 +1157,7 @@
         }
         const manyScattered = regions.length >= 5 && rawChangedRatio < 0.16;
         if (maxCov >= densityCovThresh || totalCov >= densityCovThresh + 0.05 || hasThinEdgeOutline || manyScattered) {
-          runAntiJitterDensityFilter(densityThresh);
+          runAntiJitterDensityFilter(densityKernel, densityPct);
           regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
         }
       }
@@ -1927,7 +1941,8 @@
     const hull = computeConvexHull(pts);
     if (hull.length < 3) return hull;
 
-    // Slight outward padding (5px) from centroid so the rubber band cleanly wraps the surface
+    // Configurable soft outward padding from centroid so the rubber band cleanly wraps the surface
+    const hullPad = parseInt(hullPadSlider.value, 10) || 0;
     let cx = 0, cy = 0;
     for (const p of hull) {
       cx += p.x;
@@ -1941,8 +1956,8 @@
       const dy = p.y - cy;
       const len = Math.hypot(dx, dy) || 1;
       return {
-        x: Math.max(0, Math.min(DISPLAY_W, p.x + (dx / len) * 5)),
-        y: Math.max(0, Math.min(DISPLAY_H, p.y + (dy / len) * 5)),
+        x: Math.max(0, Math.min(DISPLAY_W, p.x + (dx / len) * hullPad)),
+        y: Math.max(0, Math.min(DISPLAY_H, p.y + (dy / len) * hullPad)),
       };
     });
   }
@@ -2398,9 +2413,21 @@
     frameGapValue.textContent = `${gap} 幀 (t-${gap})`;
   });
 
-  densityThreshSlider.addEventListener('input', () => {
-    densityThreshValue.textContent = `${densityThreshSlider.value} / 25`;
+  hullPadSlider.addEventListener('input', () => {
+    hullPadValue.textContent = `${hullPadSlider.value} px`;
   });
+
+  function syncDensityLabels() {
+    const k = parseInt(densityKernelSlider.value, 10) || 5;
+    const pct = parseInt(densityThreshSlider.value, 10) || 56;
+    const minPx = Math.max(1, Math.round(k * k * (pct / 100)));
+    densityKernelValue.textContent = `${k} × ${k} (${k * k} px)`;
+    densityThreshValue.textContent = `${pct}% (${minPx}/${k * k})`;
+  }
+
+  densityKernelSlider.addEventListener('input', syncDensityLabels);
+  densityThreshSlider.addEventListener('input', syncDensityLabels);
+  syncDensityLabels();
 
   densityCovSlider.addEventListener('input', () => {
     densityCovValue.textContent = `${densityCovSlider.value}%`;
