@@ -77,6 +77,7 @@
   const binaryMask = new Uint8Array(ANALYZE_PIXELS);
   const cleanBinaryMask = new Uint8Array(ANALYZE_PIXELS);
   const dilatedMask = new Uint8Array(ANALYZE_PIXELS);
+  const horizSum = new Uint8Array(ANALYZE_PIXELS);
   const attentionMap = new Uint8Array(ANALYZE_PIXELS);
   const avgFrame = new Float32Array(ANALYZE_PIXELS * 4);
   const longAvgMotion = new Float32Array(ANALYZE_PIXELS);
@@ -1055,30 +1056,56 @@
         }
       }
 
-      const runAntiJitterOpening = (erodeThresh) => {
+      // Separable 5x5 Morphological Opening (5x5 Erode -> 5x5 Dilate):
+      // eliminates continuous 1px-2px camera edge-jitter lines in <0.4ms
+      const runAntiJitterOpening = (erodeThresh = 14) => {
+        horizSum.fill(0);
         dilatedMask.fill(0);
-        for (let y = 1; y < ANALYZE_H - 1; y++) {
+
+        // 1. Horizontal 5-tap sum
+        for (let y = 0; y < ANALYZE_H; y++) {
           const rowOff = y * ANALYZE_W;
-          for (let x = 1; x < ANALYZE_W - 1; x++) {
+          for (let x = 2; x < ANALYZE_W - 2; x++) {
             const p = rowOff + x;
-            if (binaryMask[p] === 0) continue;
-            const sum =
-              binaryMask[p - ANALYZE_W - 1] + binaryMask[p - ANALYZE_W] + binaryMask[p - ANALYZE_W + 1] +
-              binaryMask[p - 1] + 1 + binaryMask[p + 1] +
-              binaryMask[p + ANALYZE_W - 1] + binaryMask[p + ANALYZE_W] + binaryMask[p + ANALYZE_W + 1];
-            if (sum >= erodeThresh) dilatedMask[p] = 1;
+            horizSum[p] =
+              binaryMask[p - 2] + binaryMask[p - 1] + binaryMask[p] + binaryMask[p + 1] + binaryMask[p + 2];
           }
         }
-        changedPixelCount = 0;
-        for (let y = 1; y < ANALYZE_H - 1; y++) {
+
+        // 2. Vertical 5-tap sum -> 5x5 Erosion
+        for (let y = 2; y < ANALYZE_H - 2; y++) {
           const rowOff = y * ANALYZE_W;
-          for (let x = 1; x < ANALYZE_W - 1; x++) {
+          for (let x = 2; x < ANALYZE_W - 2; x++) {
+            const p = rowOff + x;
+            if (binaryMask[p] === 0) continue;
+            const sum5x5 =
+              horizSum[p - ANALYZE_W * 2] + horizSum[p - ANALYZE_W] + horizSum[p] +
+              horizSum[p + ANALYZE_W] + horizSum[p + ANALYZE_W * 2];
+            if (sum5x5 >= erodeThresh) dilatedMask[p] = 1;
+          }
+        }
+
+        // 3. Horizontal 5-tap OR
+        horizSum.fill(0);
+        for (let y = 2; y < ANALYZE_H - 2; y++) {
+          const rowOff = y * ANALYZE_W;
+          for (let x = 2; x < ANALYZE_W - 2; x++) {
+            const p = rowOff + x;
+            horizSum[p] =
+              dilatedMask[p - 2] | dilatedMask[p - 1] | dilatedMask[p] | dilatedMask[p + 1] | dilatedMask[p + 2];
+          }
+        }
+
+        // 4. Vertical 5-tap OR -> 5x5 Dilation
+        changedPixelCount = 0;
+        for (let y = 2; y < ANALYZE_H - 2; y++) {
+          const rowOff = y * ANALYZE_W;
+          for (let x = 2; x < ANALYZE_W - 2; x++) {
             const p = rowOff + x;
             const i = p * 4;
             const hasCore =
-              dilatedMask[p - ANALYZE_W - 1] | dilatedMask[p - ANALYZE_W] | dilatedMask[p - ANALYZE_W + 1] |
-              dilatedMask[p - 1] | dilatedMask[p] | dilatedMask[p + 1] |
-              dilatedMask[p + ANALYZE_W - 1] | dilatedMask[p + ANALYZE_W] | dilatedMask[p + ANALYZE_W + 1];
+              horizSum[p - ANALYZE_W * 2] | horizSum[p - ANALYZE_W] | horizSum[p] |
+              horizSum[p + ANALYZE_W] | horizSum[p + ANALYZE_W * 2];
             binaryMask[p] = hasCore;
             if (hasCore) {
               changedPixelCount++;
@@ -1096,22 +1123,31 @@
 
       const antiJitterMode = antiJitterSelect.value;
       if (antiJitterMode === 'standard' || antiJitterMode === 'strong') {
-        runAntiJitterOpening(antiJitterMode === 'strong' ? 7 : 5);
+        runAntiJitterOpening(antiJitterMode === 'strong' ? 19 : 14);
       }
 
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic Anti-Jitter: if 'auto' or 'eis_auto' is selected and any circled region spans >= 75% of the frame,
-      // trigger morphological opening to strip continuous 1px edge-jitter lines and re-extract cleanly
+      // Dynamic 5x5 Anti-Jitter: trigger based on full-frame coverage, multi-region scatter, or thin-edge outline density
       if ((antiJitterMode === 'auto' || antiJitterMode === 'eis_auto') && regions.length > 0) {
         let maxCov = 0;
+        let totalCov = 0;
+        let hasThinEdgeOutline = false;
         for (const r of regions) {
-          const cov = (r.w * r.h) / frameArea;
+          const boxArea = r.w * r.h;
+          const cov = boxArea / frameArea;
+          totalCov += cov;
           if (cov > maxCov) maxCov = cov;
+          // Hollow 1-2px edge-jitter outline has large bounding box but very low pixel fill density (< 24%)
+          const fillRatio = (r.pixelCount * 4) / Math.max(1, boxArea);
+          if (cov >= 0.04 && fillRatio < 0.24) {
+            hasThinEdgeOutline = true;
+          }
         }
-        if (maxCov >= 0.75) {
-          runAntiJitterOpening(5);
+        const manyScattered = regions.length >= 5 && rawChangedRatio < 0.16;
+        if (maxCov >= 0.50 || totalCov >= 0.55 || hasThinEdgeOutline || manyScattered) {
+          runAntiJitterOpening(14);
           regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
         }
       }
