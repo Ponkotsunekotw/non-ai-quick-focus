@@ -125,6 +125,7 @@
   const densityFilterSelect = document.getElementById('densityFilterSelect');
   const densityKernelSlider = document.getElementById('densityKernelSlider');
   const densityKernelValue = document.getElementById('densityKernelValue');
+  const chkAutoKernel = document.getElementById('chkAutoKernel');
   const densityThreshSlider = document.getElementById('densityThreshSlider');
   const densityThreshValue = document.getElementById('densityThreshValue');
   const densityCovSlider = document.getElementById('densityCovSlider');
@@ -223,6 +224,8 @@
     bgInverted: false,
     bgInvertPendingSince: 0,
     bgUninvertPendingSince: 0,
+    smoothedNoise: 0,
+    adaptiveKernel: 5,
     lastCutoutRender: 0,
     snapshots: [], // Captured cutout snapshots
   };
@@ -288,6 +291,8 @@
     state.bgInverted = false;
     state.bgInvertPendingSince = 0;
     state.bgUninvertPendingSince = 0;
+    state.smoothedNoise = 0;
+    state.adaptiveKernel = 5;
     sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
@@ -392,6 +397,8 @@
     state.bgInverted = false;
     state.bgInvertPendingSince = 0;
     state.bgUninvertPendingSince = 0;
+    state.smoothedNoise = 0;
+    state.adaptiveKernel = 5;
     sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
@@ -1128,10 +1135,32 @@
         }
       };
 
+      // Estimate real-time mask noise (sparse 1-2px specks) to dynamically scale kernel size 3x3 <-> 9x9
+      let sparseSpecks = 0;
+      for (let y = 2; y < ANALYZE_H - 2; y += 2) {
+        const rowOff = y * ANALYZE_W;
+        for (let x = 2; x < ANALYZE_W - 2; x += 2) {
+          const p = rowOff + x;
+          if (binaryMask[p] === 0) continue;
+          const n4 = binaryMask[p - 1] + binaryMask[p + 1] + binaryMask[p - ANALYZE_W] + binaryMask[p + ANALYZE_W];
+          if (n4 <= 1) sparseSpecks++;
+        }
+      }
+      const rawNoiseScore = Math.min(1.0, sparseSpecks / 140);
+      state.smoothedNoise = state.smoothedNoise * 0.85 + rawNoiseScore * 0.15;
+      state.adaptiveKernel = Math.max(3, Math.min(9, Math.round(3 + state.smoothedNoise * 6)));
+
       const densityMode = densityFilterSelect.value;
-      const densityKernel = parseInt(densityKernelSlider.value, 10) || 5;
+      const densityKernel = chkAutoKernel.checked
+        ? state.adaptiveKernel
+        : (parseInt(densityKernelSlider.value, 10) || 5);
       const densityPct = parseInt(densityThreshSlider.value, 10) || 56;
       const densityCovThresh = (parseInt(densityCovSlider.value, 10) || 50) / 100;
+
+      if (chkAutoKernel.checked && parseInt(densityKernelSlider.value, 10) !== densityKernel) {
+        densityKernelSlider.value = densityKernel;
+        syncDensityLabels();
+      }
 
       if (densityMode === 'always') {
         runAntiJitterDensityFilter(densityKernel, densityPct);
@@ -1140,7 +1169,7 @@
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic KxK Density Filter: trigger based on coverage threshold, multi-region scatter, or thin-edge outline density
+      // Dynamic KxK Density Filter: trigger based on coverage, thin-edge outline, scatter, or high sensor noise
       if (densityMode === 'auto' && regions.length > 0) {
         let maxCov = 0;
         let totalCov = 0;
@@ -1156,7 +1185,8 @@
           }
         }
         const manyScattered = regions.length >= 5 && rawChangedRatio < 0.16;
-        if (maxCov >= densityCovThresh || totalCov >= densityCovThresh + 0.05 || hasThinEdgeOutline || manyScattered) {
+        const highNoise = state.smoothedNoise >= 0.45;
+        if (maxCov >= densityCovThresh || totalCov >= densityCovThresh + 0.05 || hasThinEdgeOutline || manyScattered || highNoise) {
           runAntiJitterDensityFilter(densityKernel, densityPct);
           regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
         }
@@ -2421,11 +2451,16 @@
     const k = parseInt(densityKernelSlider.value, 10) || 5;
     const pct = parseInt(densityThreshSlider.value, 10) || 56;
     const minPx = Math.max(1, Math.round(k * k * (pct / 100)));
-    densityKernelValue.textContent = `${k} × ${k} (${k * k} px)`;
+    const prefix = chkAutoKernel.checked ? '動態 ' : '';
+    densityKernelValue.textContent = `${prefix}${k} × ${k} (${k * k} px)`;
     densityThreshValue.textContent = `${pct}% (${minPx}/${k * k})`;
   }
 
-  densityKernelSlider.addEventListener('input', syncDensityLabels);
+  densityKernelSlider.addEventListener('input', () => {
+    chkAutoKernel.checked = false;
+    syncDensityLabels();
+  });
+  chkAutoKernel.addEventListener('change', syncDensityLabels);
   densityThreshSlider.addEventListener('input', syncDensityLabels);
   syncDensityLabels();
 
