@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>帧间反向叠图变化验证系统 (30 FPS)</title>
+  <title>幀間反向疊圖變化驗證系統 (30 FPS)</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -13,31 +13,31 @@
       <div class="brand">
         <span class="status-dot" id="statusDot"></span>
         <div>
-          <h1>帧间反向叠图变化验证系统</h1>
-          <p class="subtitle">前帧反向 (255 - P<sub>t-1</sub>) × 后帧 (P<sub>t</sub>) 叠图对比 · 自动圈选变化区域</p>
+          <h1>幀間反向疊圖變化驗證系統</h1>
+          <p class="subtitle">前幀反向 (255 - P<sub>t-g</sub>) × 後幀 (P<sub>t</sub>) 疊圖對比 · 純數學專注區識別</p>
         </div>
       </div>
 
       <div class="telemetry">
         <div class="metric-card">
-          <span class="metric-label">实时帧率</span>
+          <span class="metric-label">即時幀率</span>
           <span class="metric-value" id="fpsValue">0.0</span>
           <span class="metric-unit">/ 30 FPS</span>
         </div>
         <div class="metric-card">
-          <span class="metric-label">单帧耗时</span>
+          <span class="metric-label">單幀耗時</span>
           <span class="metric-value" id="procTimeValue">0.0</span>
           <span class="metric-unit">ms</span>
         </div>
         <div class="metric-card">
-          <span class="metric-label">变化区域</span>
+          <span class="metric-label">變化區域</span>
           <span class="metric-value" id="regionCountValue">0</span>
-          <span class="metric-unit">处</span>
+          <span class="metric-unit">處</span>
         </div>
         <div class="metric-card">
-          <span class="metric-label">变化像素比</span>
+          <span class="metric-label">變化像素比</span>
           <span class="metric-value" id="changeRatioValue">0.0%</span>
-          <span class="metric-unit">占比</span>
+          <span class="metric-unit">佔比</span>
         </div>
       </div>
     </header>
@@ -49,9 +49,9 @@
         <div class="canvas-grid" id="canvasGrid">
           <div class="canvas-panel" id="primaryPanel">
             <div class="panel-header">
-              <span class="panel-title" id="primaryTitle">实时画面 + 变化圈选</span>
+              <span class="panel-title" id="primaryTitle">即時畫面 + 變化圈選</span>
               <div class="panel-badges">
-                <span class="panel-badge" id="sceneModeBadge">标准前景模式</span>
+                <span class="panel-badge" id="sceneModeBadge">標準前景模式</span>
                 <span class="panel-badge" id="resolutionBadge">-- × --</span>
               </div>
             </div>
@@ -59,15 +59,15 @@
               <canvas id="outputCanvas"></canvas>
               <div class="empty-overlay" id="emptyOverlay">
                 <div class="empty-icon">📷</div>
-                <p>点击「开启摄像头」或选择「模拟测试源」开始 30 FPS 验证</p>
+                <p>點擊「開啟攝影機」或選擇「模擬測試源」開始 30 FPS 驗證</p>
               </div>
             </div>
           </div>
 
           <div class="canvas-panel" id="overlayPanel">
             <div class="panel-header">
-              <span class="panel-title">前帧反向与后帧叠图对比 (中性灰 = 无变化)</span>
-              <span class="panel-badge">50% 反相叠加</span>
+              <span class="panel-title">前幀反向與後幀疊圖對比 (中性灰 = 無變化)</span>
+              <span class="panel-badge">50% 反相疊加</span>
             </div>
             <div class="canvas-wrap">
               <canvas id="diffCanvas"></canvas>
@@ -76,8 +76,8 @@
 
           <div class="canvas-panel hidden" id="maskPanel">
             <div class="panel-header">
-              <span class="panel-title">宽容度二值化遮罩</span>
-              <span class="panel-badge">高于阈值高亮</span>
+              <span class="panel-title">寬容度二值化遮罩</span>
+              <span class="panel-badge">高於閾值高亮</span>
             </div>
             <div class="canvas-wrap">
               <canvas id="maskCanvas"></canvas>
@@ -89,24 +89,24 @@
         <div class="cutouts-panel" id="cutoutsPanel">
           <div class="panel-header">
             <div class="cutouts-header-left">
-              <span class="panel-title">专注区扣图与资讯提取</span>
-              <span class="panel-badge" id="cutoutCountBadge">0 个活跃扣图</span>
+              <span class="panel-title">專注區扣圖與資訊提取</span>
+              <span class="panel-badge" id="cutoutCountBadge">0 個活躍扣圖</span>
             </div>
             <div class="cutouts-actions">
-              <button id="btnCaptureCutouts" class="btn btn-sm btn-primary" disabled>采集当前扣图快照</button>
-              <button id="btnExportJson" class="btn btn-sm btn-secondary" disabled>导出资讯 JSON</button>
+              <button id="btnCaptureCutouts" class="btn btn-sm btn-primary" disabled>擷取目前扣圖快照</button>
+              <button id="btnExportJson" class="btn btn-sm btn-secondary" disabled>匯出資訊 JSON</button>
               <button id="btnClearSnapshots" class="btn btn-sm btn-outline">清空快照</button>
             </div>
           </div>
           <div class="cutouts-body">
             <div class="cutouts-group">
-              <div class="cutouts-group-title">实时高解析度扣图 (随专注度缓降)</div>
+              <div class="cutouts-group-title">即時高解析度扣圖 (隨專注度緩降)</div>
               <div class="cutouts-grid" id="liveCutoutsGrid">
-                <div class="cutouts-empty">暂无活跃专注区，画面出现变化后将自动扣出高解析度区域</div>
+                <div class="cutouts-empty">尚無活躍專注區，畫面出現變化後將自動扣出高解析度區域</div>
               </div>
             </div>
             <div class="cutouts-group hidden" id="snapshotGroup">
-              <div class="cutouts-group-title">已采集快照 (可随时下载保存)</div>
+              <div class="cutouts-group-title">已擷取快照 (可隨時下載保存)</div>
               <div class="cutouts-grid" id="snapshotCutoutsGrid"></div>
             </div>
           </div>
@@ -116,67 +116,67 @@
       <!-- Right Sidebar: Controls -->
       <aside class="control-panel">
         <div class="control-section">
-          <h2>输入源控制</h2>
+          <h2>輸入源控制</h2>
           <div class="btn-row">
-            <button id="btnStartCamera" class="btn btn-primary">开启摄像头</button>
+            <button id="btnStartCamera" class="btn btn-primary">開啟攝影機</button>
             <button id="btnStop" class="btn btn-danger" disabled>停止</button>
           </div>
           <div class="btn-row">
-            <button id="btnSimMode" class="btn btn-secondary">模拟测试源 (30 FPS)</button>
+            <button id="btnSimMode" class="btn btn-secondary">模擬測試源 (30 FPS)</button>
             <label class="btn btn-secondary file-btn">
-              加载视频
+              載入影片
               <input type="file" id="videoFileInput" accept="video/*" hidden />
             </label>
           </div>
           <div class="field">
-            <label for="cameraSelect">摄像头设备</label>
+            <label for="cameraSelect">攝影機裝置</label>
             <select id="cameraSelect">
-              <option value="">默认摄像头</option>
+              <option value="">預設攝影機</option>
             </select>
           </div>
           <div class="btn-row">
-            <button id="btnPause" class="btn btn-outline" disabled>暂停画面</button>
-            <button id="btnLockRef" class="btn btn-outline" disabled>锁定当前为基准帧</button>
+            <button id="btnPause" class="btn btn-outline" disabled>暫停畫面</button>
+            <button id="btnLockRef" class="btn btn-outline" disabled>鎖定目前為基準幀</button>
           </div>
           <div class="mode-indicator hidden" id="refLockBadge">
-            <span>已锁定基准帧对比</span>
-            <button id="btnUnlockRef" class="link-btn">恢复相邻帧</button>
+            <span>已鎖定基準幀對比</span>
+            <button id="btnUnlockRef" class="link-btn">恢復相鄰幀</button>
           </div>
         </div>
 
         <div class="control-section highlight-section">
-          <h2>一、圈选区判定参数</h2>
+          <h2>一、圈選區判定參數</h2>
 
           <div class="field">
             <div class="field-header">
-              <label for="toleranceSlider">变化宽容度 (Tolerance)</label>
+              <label for="toleranceSlider">變化寬容度 (Tolerance)</label>
               <span class="value-pill" id="toleranceValue">9</span>
             </div>
             <input type="range" id="toleranceSlider" min="2" max="100" value="9" step="1" />
             <div class="range-hints">
-              <span>极敏感 (2)</span>
-              <span>忽略噪点 (100)</span>
+              <span>極敏感 (2)</span>
+              <span>忽略雜訊 (100)</span>
             </div>
             <p class="help-text">
-              数值越低越敏感，微弱变化也会被圈选；数值越高则只圈选明显变化，可过滤镜头噪点与轻微闪烁。
+              數值越低越敏感，微弱變化也會被圈選；數值越高則只圈選明顯變化，可過濾鏡頭雜訊與輕微閃爍。
             </p>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="minAreaSlider">最小圈选面积 (降噪)</label>
+              <label for="minAreaSlider">最小圈選面積 (降噪)</label>
               <span class="value-pill" id="minAreaValue">208 px</span>
             </div>
             <input type="range" id="minAreaSlider" min="4" max="500" value="208" step="1" />
             <div class="range-hints">
-              <span>细微点</span>
-              <span>大区域</span>
+              <span>細微點</span>
+              <span>大區域</span>
             </div>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="mergeDistSlider">邻近圈选合并距离</label>
+              <label for="mergeDistSlider">鄰近圈選合併距離</label>
               <span class="value-pill" id="mergeDistValue">30 px</span>
             </div>
             <input type="range" id="mergeDistSlider" min="0" max="100" value="30" step="2" />
@@ -184,59 +184,59 @@
 
           <div class="field">
             <div class="field-header">
-              <label for="frameGapSlider">对比帧差步长 (Frame Gap)</label>
-              <span class="value-pill" id="frameGapValue">2 帧 (t-2)</span>
+              <label for="frameGapSlider">對比幀差步長 (Frame Gap)</label>
+              <span class="value-pill" id="frameGapValue">2 幀 (t-2)</span>
             </div>
             <input type="range" id="frameGapSlider" min="1" max="6" value="2" step="1" />
             <div class="range-hints">
-              <span>相邻帧 (t-1)</span>
-              <span>跨 6 帧 (t-6)</span>
+              <span>相鄰幀 (t-1)</span>
+              <span>跨 6 幀 (t-6)</span>
             </div>
             <p class="help-text">
-              增大帧差（如 2 帧或 3 帧）可放大慢速移动物体的帧间差异，相当于从时间维度调节检测灵敏度。
+              增大幀差（如 2 幀或 3 幀）可放大慢速移動物體的幀間差異，相當於從時間維度調節檢測靈敏度。
             </p>
           </div>
 
           <div class="field">
-            <label for="antiJitterSelect">边缘抖动消除 (Anti-Jitter 开运算)</label>
+            <label for="antiJitterSelect">電子防抖與邊緣抑噪 (EIS)</label>
             <select id="antiJitterSelect">
-              <option value="auto" selected>动态自动 (圈选&gt;75%时启动)</option>
-              <option value="standard">标准消除 (常开 · 滤除 1px 细边)</option>
-              <option value="strong">强力消除 (常开 · 滤除 2px 粗边)</option>
-              <option value="off">关闭</option>
+              <option value="eis_auto" selected>EIS 電子防抖 + 動態開運算 (推薦)</option>
+              <option value="eis_only">僅底層 EIS 電子防抖 (±6px)</option>
+              <option value="auto">僅動態形態學開運算 (&gt;75%啟動)</option>
+              <option value="off">關閉</option>
             </select>
             <p class="help-text">
-              当圈选面积异常扩大至全屏 75% 以上时自动启动形态学开运算，消除 1px 连续反差抖动边；正常小目标时保持关闭以保留灵敏度。
+              在像素計算前先透過傳統電子防抖（1D 投影互相關對齊）消除鏡頭微幅手抖，大幅減輕圈選負擔與邊緣反差細線。
             </p>
           </div>
 
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkAutoInvertBg" checked />
-              <span>背景高速运动时优先反选静止前景</span>
+              <span>背景高速運動時優先反選靜止前景</span>
             </label>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="bgInvertRatioSlider">相对静止触发门槛 (变动占比)</label>
+              <label for="bgInvertRatioSlider">相對靜止觸發門檻 (變動佔比)</label>
               <span class="value-pill" id="bgInvertRatioValue">35%</span>
             </div>
             <input type="range" id="bgInvertRatioSlider" min="20" max="65" value="35" step="5" />
             <div class="range-hints">
-              <span>易触发 (20%)</span>
-              <span>高变动才触发 (65%)</span>
+              <span>易觸發 (20%)</span>
+              <span>高變動才觸發 (65%)</span>
             </div>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="stationaryCapSlider">相对静止宽容度上限</label>
+              <label for="stationaryCapSlider">相對靜止寬容度上限</label>
               <span class="value-pill" id="stationaryCapValue">39</span>
             </div>
             <input type="range" id="stationaryCapSlider" min="15" max="80" value="39" step="1" />
             <div class="range-hints">
-              <span>严格静止 (15)</span>
+              <span>嚴格靜止 (15)</span>
               <span>容忍手抖光影 (80)</span>
             </div>
           </div>
@@ -244,17 +244,17 @@
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkPanBias" checked />
-              <span>镜头快速转动时开启平移补偿与新侧优先</span>
+              <span>鏡頭快速轉動時開啟平移補償與新側優先</span>
             </label>
           </div>
         </div>
 
         <div class="control-section highlight-section">
-          <h2>二、专注度判定参数</h2>
+          <h2>二、專注度判定參數</h2>
 
           <div class="field">
             <div class="field-header">
-              <label for="decayTimeSlider">专注区缓降时间 (Decay)</label>
+              <label for="decayTimeSlider">專注區緩降時間 (Decay)</label>
               <span class="value-pill" id="decayTimeValue">1.5 s</span>
             </div>
             <input type="range" id="decayTimeSlider" min="0.5" max="8.0" value="1.5" step="0.5" />
@@ -263,176 +263,176 @@
               <span>持久保持 (8.0s)</span>
             </div>
             <p class="help-text">
-              目标停止变化后，专注圈选与高解析度区域将在此时间内平滑缓降至背景状态。
+              目標停止變化後，專注圈選與高解析度區域將在此時間內平滑緩降至背景狀態。
             </p>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="primaryLockSlider">主专注锁定时间 (Primary Lock)</label>
+              <label for="primaryLockSlider">主專注鎖定時間 (Primary Lock)</label>
               <span class="value-pill" id="primaryLockValue">1.0 s</span>
             </div>
             <input type="range" id="primaryLockSlider" min="0" max="4.0" value="1.0" step="0.5" />
             <div class="range-hints">
-              <span>即时切换 (0s)</span>
-              <span>持续锁定 (4.0s)</span>
+              <span>即時切換 (0s)</span>
+              <span>持續鎖定 (4.0s)</span>
             </div>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="preemptSlider">极限抢占阈值 (Preempt)</label>
+              <label for="preemptSlider">極限搶佔閾值 (Preempt)</label>
               <span class="value-pill" id="preemptValue">1.6x</span>
             </div>
             <input type="range" id="preemptSlider" min="1.2" max="3.0" value="1.6" step="0.2" />
             <div class="range-hints">
-              <span>易抢占 (1.2x)</span>
-              <span>极强才抢占 (3.0x)</span>
+              <span>易搶佔 (1.2x)</span>
+              <span>極強才搶佔 (3.0x)</span>
             </div>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="fatigueTimeSlider">运动可预测性疲劳 (Predictability)</label>
+              <label for="fatigueTimeSlider">運動可預測性疲勞 (Predictability)</label>
               <span class="value-pill" id="fatigueTimeValue">1.5 s</span>
             </div>
             <input type="range" id="fatigueTimeSlider" min="0" max="12.0" value="1.5" step="0.5" />
             <div class="range-hints">
-              <span>关闭 (0s)</span>
-              <span>缓慢疲劳 (12s)</span>
+              <span>關閉 (0s)</span>
+              <span>緩慢疲勞 (12s)</span>
             </div>
             <p class="help-text">
-              方向与速度越可预测（如直线匀速）疲劳越快、专注度越低；转向运动疲劳较慢；突发闪现无规律目标获得最高专注。
+              方向與速度越可預測（如直線等速）疲勞越快、專注度越低；轉向運動疲勞較慢；突發閃現無規律目標獲得最高專注。
             </p>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="contrastWeightSlider">对比度显著性补偿 (Contrast)</label>
+              <label for="contrastWeightSlider">對比度顯著性補償 (Contrast)</label>
               <span class="value-pill" id="contrastWeightValue">1.0x</span>
             </div>
             <input type="range" id="contrastWeightSlider" min="0" max="2.0" value="1.0" step="0.2" />
             <div class="range-hints">
-              <span>关闭 (0.0x)</span>
-              <span>高对比优先 (2.0x)</span>
+              <span>關閉 (0.0x)</span>
+              <span>高對比優先 (2.0x)</span>
             </div>
             <p class="help-text">
-              与全画面平均色/亮度对比越明显、色彩越鲜艳的物体，越容易获得主专注，抑制低对比度背景条纹干扰。
+              與全畫面平均色/亮度對比越明顯、色彩越鮮豔的物體，越容易獲得主專注，抑制低對比度背景條紋干擾。
             </p>
           </div>
         </div>
 
         <div class="control-section">
-          <h2>三、显示与聚焦输出设置</h2>
+          <h2>三、顯示與聚焦輸出設定</h2>
 
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkFoveated" checked />
-              <span>启用人眼聚焦 (仅圈选区高解析度)</span>
+              <span>啟用人眼聚焦 (僅圈選區高解析度)</span>
             </label>
           </div>
 
           <div class="field">
-            <label for="bgDegradeMode">非专注区输出模式</label>
+            <label for="bgDegradeMode">非專注區輸出模式</label>
             <select id="bgDegradeMode">
-              <option value="blur" selected>平滑模糊输出 (Blur)</option>
-              <option value="pixelate">降解析度输出 (Downsample)</option>
+              <option value="blur" selected>平滑模糊輸出 (Blur)</option>
+              <option value="pixelate">降解析度輸出 (Downsample)</option>
               <option value="both">混合降解析度 + 模糊</option>
             </select>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="degradeStrengthSlider">背景降质强度</label>
+              <label for="degradeStrengthSlider">背景降質強度</label>
               <span class="value-pill" id="degradeStrengthValue">10</span>
             </div>
             <input type="range" id="degradeStrengthSlider" min="2" max="24" value="10" step="1" />
             <div class="range-hints">
-              <span>轻微虚化</span>
-              <span>极低解析度</span>
+              <span>輕微虛化</span>
+              <span>極低解析度</span>
             </div>
           </div>
 
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkCircularCutout" checked />
-              <span>扣图贴合选区遮罩 (轮廓/圆形，否则矩形)</span>
+              <span>扣圖貼合選區遮罩 (輪廓/圓形，否則矩形)</span>
             </label>
           </div>
 
           <div class="field">
-            <label for="viewModeSelect">视图布局</label>
+            <label for="viewModeSelect">視圖佈局</label>
             <select id="viewModeSelect">
-              <option value="dual">双屏：实时圈选 + 反向叠图</option>
-              <option value="triple">三屏：实时 + 叠图 + 阈值遮罩</option>
-              <option value="overlayOnly">单屏：直接在反向叠图上圈选</option>
-              <option value="liveOnly">单屏：仅实时画面圈选</option>
+              <option value="dual">雙屏：即時圈選 + 反向疊圖</option>
+              <option value="triple">三屏：即時 + 疊圖 + 閾值遮罩</option>
+              <option value="overlayOnly">單屏：直接在反向疊圖上圈選</option>
+              <option value="liveOnly">單屏：僅即時畫面圈選</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="diffSourceSelect">叠图对比源</label>
+            <label for="diffSourceSelect">疊圖對比源</label>
             <select id="diffSourceSelect">
-              <option value="prev" selected>相邻帧反向叠图 (t-1 vs t)</option>
-              <option value="avg">长时平均帧反向叠图 (Avg vs t)</option>
+              <option value="prev" selected>相鄰幀反向疊圖 (t-1 vs t)</option>
+              <option value="avg">長時平均幀反向疊圖 (Avg vs t)</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="circleStyleSelect">圈选与聚焦形状</label>
+            <label for="circleStyleSelect">圈選與聚焦形狀</label>
             <select id="circleStyleSelect">
-              <option value="contour" selected>橡皮筋外轮廓收紧包络 (Rubber-Band)</option>
-              <option value="circle">圆形高亮圈选 (Circle)</option>
-              <option value="box">矩形框选 (Box)</option>
-              <option value="both">圆圈 + 框选 + 中心十字</option>
+              <option value="contour" selected>橡皮筋外輪廓收緊包絡 (Rubber-Band)</option>
+              <option value="circle">圓形高亮圈選 (Circle)</option>
+              <option value="box">矩形框選 (Box)</option>
+              <option value="both">圓圈 + 框選 + 中心十字</option>
             </select>
           </div>
 
           <div class="field">
             <div class="field-header">
-              <label for="targetFpsSelect">目标帧率限制</label>
+              <label for="targetFpsSelect">目標幀率限制</label>
             </div>
             <select id="targetFpsSelect">
-              <option value="30" selected>30 FPS (目标帧数)</option>
+              <option value="30" selected>30 FPS (目標幀數)</option>
               <option value="60">不限 / 最高 60 FPS</option>
-              <option value="15">15 FPS (低负载)</option>
+              <option value="15">15 FPS (低負載)</option>
             </select>
           </div>
 
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkShowHeatmap" checked />
-              <span>在实时画面叠加变化高亮底色</span>
+              <span>在即時畫面疊加變化高亮底色</span>
             </label>
           </div>
           <div class="checkbox-row">
             <label class="checkbox-label">
               <input type="checkbox" id="chkShowCoords" checked />
-              <span>显示圈选区域编号与坐标</span>
+              <span>顯示圈選區域編號與座標</span>
             </label>
           </div>
         </div>
 
         <div class="control-section sim-controls hidden" id="simControls">
-          <h2>模拟测试源参数</h2>
+          <h2>模擬測試源參數</h2>
           <div class="field">
-            <label for="simSceneSelect">模拟测试场景</label>
+            <label for="simSceneSelect">模擬測試場景</label>
             <select id="simSceneSelect">
-              <option value="standard" selected>标准：静止背景 + 移动/闪现目标</option>
-              <option value="movingBg">背景高速移动 + 静止前景 (测试反选)</option>
-              <option value="panLeft">镜头快速左转 (新画面从左进入)</option>
+              <option value="standard" selected>標準：靜止背景 + 移動/閃現目標</option>
+              <option value="movingBg">背景高速移動 + 靜止前景 (測試反選)</option>
+              <option value="panLeft">鏡頭快速左轉 (新畫面從左進入)</option>
             </select>
           </div>
           <div class="field">
             <div class="field-header">
-              <label for="simNoiseSlider">模拟镜头噪点</label>
+              <label for="simNoiseSlider">模擬鏡頭雜訊</label>
               <span class="value-pill" id="simNoiseValue">6</span>
             </div>
             <input type="range" id="simNoiseSlider" min="0" max="30" value="6" step="1" />
           </div>
           <div class="field">
             <div class="field-header">
-              <label for="simSpeedSlider">目标移动速度</label>
+              <label for="simSpeedSlider">目標移動速度</label>
               <span class="value-pill" id="simSpeedValue">1.0x</span>
             </div>
             <input type="range" id="simSpeedSlider" min="0.2" max="3.0" value="1.0" step="0.2" />

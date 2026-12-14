@@ -21,13 +21,13 @@ def main():
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
         url = f"http://127.0.0.1:{PORT}/index.html"
-        print(f"帧间反向叠图变化验证系统已启动: {url}")
-        print("按 Ctrl+C 停止服务")
+        print(f"純數學專注區識別系統已啟動: {url}")
+        print("按 Ctrl+C 停止服務")
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print("\n服务已停止。")
+            print("\n服務已停止。")
 
 
 if __name__ == "__main__":

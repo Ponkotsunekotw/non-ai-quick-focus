@@ -81,6 +81,7 @@
   const avgFrame = new Float32Array(ANALYZE_PIXELS * 4);
   const longAvgMotion = new Float32Array(ANALYZE_PIXELS);
   const frameDelta = new Float32Array(ANALYZE_PIXELS);
+  const stabCurr = new Uint8ClampedArray(ANALYZE_PIXELS * 4);
   const visited = new Uint8Array(ANALYZE_PIXELS);
   const bfsQueue = new Int32Array(ANALYZE_PIXELS);
 
@@ -222,16 +223,16 @@
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoInputs = devices.filter((d) => d.kind === 'videoinput');
       const currentVal = cameraSelect.value;
-      cameraSelect.innerHTML = '<option value="">默认摄像头</option>';
+      cameraSelect.innerHTML = '<option value="">預設攝影機</option>';
       videoInputs.forEach((dev, idx) => {
         const opt = document.createElement('option');
         opt.value = dev.deviceId;
-        opt.textContent = dev.label || `摄像头 ${idx + 1}`;
+        opt.textContent = dev.label || `攝影機 ${idx + 1}`;
         cameraSelect.appendChild(opt);
       });
       if (currentVal) cameraSelect.value = currentVal;
     } catch (err) {
-      console.warn('枚举摄像头失败:', err);
+      console.warn('列舉攝影機失敗:', err);
     }
   }
 
@@ -267,7 +268,7 @@
     state.bgInverted = false;
     state.bgInvertPendingSince = 0;
     state.bgUninvertPendingSince = 0;
-    sceneModeBadge.textContent = '标准前景模式';
+    sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
     cleanBinaryMask.fill(0);
@@ -277,7 +278,7 @@
     simControls.classList.add('hidden');
     btnStop.disabled = true;
     btnPause.disabled = true;
-    btnPause.textContent = '暂停画面';
+    btnPause.textContent = '暫停畫面';
     btnLockRef.disabled = true;
     btnCaptureCutouts.disabled = true;
     btnExportJson.disabled = state.snapshots.length === 0;
@@ -295,7 +296,7 @@
   async function startCamera() {
     stopSource();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      alert('当前浏览器或上下文不支持摄像头访问（请确保通过 localhost 或 HTTPS 打开）。');
+      alert('目前瀏覽器或環境不支援攝影機存取（請確保透過 localhost 或 HTTPS 開啟）。');
       return;
     }
 
@@ -321,7 +322,7 @@
       state.mode = 'camera';
       beginLoop();
     } catch (err) {
-      alert(`无法开启摄像头: ${err.message || err}`);
+      alert(`無法開啟攝影機: ${err.message || err}`);
       stopSource();
     }
   }
@@ -347,7 +348,7 @@
       state.mode = 'video';
       beginLoop();
     }).catch((err) => {
-      alert(`无法播放视频文件: ${err.message || err}`);
+      alert(`無法播放影片檔案: ${err.message || err}`);
       stopSource();
     });
   }
@@ -371,7 +372,7 @@
     state.bgInverted = false;
     state.bgInvertPendingSince = 0;
     state.bgUninvertPendingSince = 0;
-    sceneModeBadge.textContent = '标准前景模式';
+    sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
     cleanBinaryMask.fill(0);
@@ -434,7 +435,7 @@
       simCtx.stroke();
       simCtx.fillStyle = '#052e16';
       simCtx.font = 'bold 14px sans-serif';
-      simCtx.fillText('静止前景', DISPLAY_W * 0.45 - 28, DISPLAY_H * 0.48 + 5);
+      simCtx.fillText('靜止前景', DISPLAY_W * 0.45 - 28, DISPLAY_H * 0.48 + 5);
     } else if (scene === 'panLeft') {
       // Camera panning LEFT -> entire world shifts RIGHT, brand-new targets enter from the LEFT
       simCtx.fillStyle = '#161f2b';
@@ -493,7 +494,7 @@
       simCtx.fillRect(40, 40, 90, 90);
       simCtx.fillStyle = '#9aa8bd';
       simCtx.font = '14px sans-serif';
-      simCtx.fillText('静止参考区', 48, 90);
+      simCtx.fillText('靜止參考區', 48, 90);
 
       // Moving Target 1: Orbiting bright circle
       const x1 = DISPLAY_W * 0.52 + Math.cos(t * 1.4) * 140;
@@ -614,6 +615,69 @@
     return { dx: bestDx, dy: bestDy };
   }
 
+  // Bottom-level Traditional Electronic Image Stabilization (EIS):
+  // 1px-accurate 1D projection SAD in [-6, +6] px to cancel hand-tremor micro-jitter before frame-diff
+  function estimateMicroEIS(prev, curr) {
+    colPrev.fill(0);
+    colCurr.fill(0);
+    rowPrev.fill(0);
+    rowCurr.fill(0);
+
+    for (let y = 8; y < ANALYZE_H - 8; y += 6) {
+      const rowOff = y * ANALYZE_W;
+      for (let x = 8; x < ANALYZE_W - 8; x += 2) {
+        const i = (rowOff + x) * 4;
+        const lp = prev[i] * 0.3 + prev[i + 1] * 0.59 + prev[i + 2] * 0.11;
+        const lc = curr[i] * 0.3 + curr[i + 1] * 0.59 + curr[i + 2] * 0.11;
+        colPrev[x] += lp;
+        colCurr[x] += lc;
+        rowPrev[y] += lp;
+        rowCurr[y] += lc;
+      }
+    }
+
+    const margin = 10;
+    let zeroSadX = 0;
+    for (let x = margin; x < ANALYZE_W - margin; x += 2) {
+      zeroSadX += Math.abs(colCurr[x] - colPrev[x]);
+    }
+    let bestDx = 0;
+    let bestSadX = zeroSadX;
+    for (let dx = -6; dx <= 6; dx++) {
+      if (dx === 0) continue;
+      let sad = 0;
+      for (let x = margin; x < ANALYZE_W - margin; x += 2) {
+        sad += Math.abs(colCurr[x] - colPrev[x - dx]);
+      }
+      if (sad < bestSadX) {
+        bestSadX = sad;
+        bestDx = dx;
+      }
+    }
+    if (bestSadX >= zeroSadX * 0.82) bestDx = 0;
+
+    let zeroSadY = 0;
+    for (let y = margin; y < ANALYZE_H - margin; y += 6) {
+      zeroSadY += Math.abs(rowCurr[y] - rowPrev[y]);
+    }
+    let bestDy = 0;
+    let bestSadY = zeroSadY;
+    for (let dy = -6; dy <= 6; dy++) {
+      if (dy === 0) continue;
+      let sad = 0;
+      for (let y = margin; y < ANALYZE_H - margin; y += 6) {
+        sad += Math.abs(rowCurr[y] - rowPrev[y - dy]);
+      }
+      if (sad < bestSadY) {
+        bestSadY = sad;
+        bestDy = dy;
+      }
+    }
+    if (bestSadY >= zeroSadY * 0.82) bestDy = 0;
+
+    return { dx: bestDx, dy: bestDy };
+  }
+
   // Main 30 FPS processing loop
   function loop(now) {
     if (!state.running) return;
@@ -643,15 +707,15 @@
     // Draw source to analysis canvas (320x240)
     workCtx.drawImage(srcElement, 0, 0, ANALYZE_W, ANALYZE_H);
     const currImageData = workCtx.getImageData(0, 0, ANALYZE_W, ANALYZE_H);
-    const curr = currImageData.data;
+    const rawCurr = currImageData.data;
 
     // First frame initialization
     if (!state.prevFrame) {
-      state.prevFrame = new Uint8ClampedArray(curr);
-      frameRing[0].set(curr);
+      state.prevFrame = new Uint8ClampedArray(rawCurr);
+      frameRing[0].set(rawCurr);
       frameRingCount = 1;
       frameRingHead = 1;
-      avgFrame.set(curr);
+      avgFrame.set(rawCurr);
       longAvgMotion.fill(0);
       state.avgInitialized = true;
       outCtx.drawImage(srcElement, 0, 0, DISPLAY_W, DISPLAY_H);
@@ -672,6 +736,36 @@
       ? Math.min(0.25, dt / Math.max(0.4, fatigueSeconds * 0.55))
       : 0.04;
     const useAvgDiff = diffSourceSelect.value === 'avg';
+
+    const antiJitterMode = antiJitterSelect.value;
+    const useEIS = (antiJitterMode === 'eis_auto' || antiJitterMode === 'eis_only') && !state.refLocked;
+    let eisDx = 0;
+    let eisDy = 0;
+    let curr = rawCurr;
+
+    // Bottom-level Traditional EIS: shift current frame to cancel ±1..6px camera micro-jitter
+    if (useEIS && !(state.mode === 'sim' && (simSceneSelect.value === 'movingBg' || simSceneSelect.value === 'panLeft'))) {
+      const microShift = estimateMicroEIS(prev, rawCurr);
+      if (microShift.dx !== 0 || microShift.dy !== 0) {
+        eisDx = microShift.dx;
+        eisDy = microShift.dy;
+        for (let y = 0; y < ANALYZE_H; y++) {
+          const sy = Math.max(0, Math.min(ANALYZE_H - 1, y + eisDy));
+          const rowOff = y * ANALYZE_W;
+          const sRowOff = sy * ANALYZE_W;
+          for (let x = 0; x < ANALYZE_W; x++) {
+            const sx = Math.max(0, Math.min(ANALYZE_W - 1, x + eisDx));
+            const di = (rowOff + x) * 4;
+            const si = (sRowOff + sx) * 4;
+            stabCurr[di] = rawCurr[si];
+            stabCurr[di + 1] = rawCurr[si + 1];
+            stabCurr[di + 2] = rawCurr[si + 2];
+            stabCurr[di + 3] = 255;
+          }
+        }
+        curr = stabCurr;
+      }
+    }
 
     const diffOut = diffImageData.data;
     const maskOut = maskImageData.data;
@@ -984,9 +1078,9 @@
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic Anti-Jitter: if 'auto' is selected and any circled region spans >= 75% of the frame,
+      // Dynamic Anti-Jitter: if 'auto' or 'eis_auto' is selected and any circled region spans >= 75% of the frame,
       // trigger morphological opening to strip continuous 1px edge-jitter lines and re-extract cleanly
-      if (antiJitterMode === 'auto' && regions.length > 0) {
+      if ((antiJitterMode === 'auto' || antiJitterMode === 'eis_auto') && regions.length > 0) {
         let maxCov = 0;
         for (const r of regions) {
           const cov = (r.w * r.h) / frameArea;
@@ -1002,16 +1096,16 @@
     // Update live scene mode badge
     const smoothedPanMag = Math.hypot(state.panDx, state.panDy);
     if (state.bgInverted) {
-      sceneModeBadge.textContent = '⚡ 背景高速运动 · 反选静止前景';
+      sceneModeBadge.textContent = '⚡ 背景高速運動 · 反選靜止前景';
       sceneModeBadge.classList.add('badge-alert');
     } else if (chkPanBias.checked && smoothedPanMag > 2.0) {
       const dirLabel = Math.abs(state.panDx) >= Math.abs(state.panDy)
-        ? (state.panDx > 0 ? '⬅️ 镜头左转 · 左侧新画面优先' : '➡️ 镜头右转 · 右侧新画面优先')
-        : (state.panDy > 0 ? '⬆️ 镜头上仰 · 上方新画面优先' : '⬇️ 镜头下俯 · 下方新画面优先');
+        ? (state.panDx > 0 ? '⬅️ 鏡頭左轉 · 左側新畫面優先' : '➡️ 鏡頭右轉 · 右側新畫面優先')
+        : (state.panDy > 0 ? '⬆️ 鏡頭上仰 · 上方新畫面優先' : '⬇️ 鏡頭下俯 · 下方新畫面優先');
       sceneModeBadge.textContent = dirLabel;
       sceneModeBadge.classList.add('badge-alert');
     } else {
-      sceneModeBadge.textContent = '标准前景模式';
+      sceneModeBadge.textContent = '標準前景模式';
       sceneModeBadge.classList.remove('badge-alert');
     }
 
@@ -1030,8 +1124,14 @@
 
     const viewMode = viewModeSelect.value;
 
-    // Copy current source to hiResCanvas (640x480) once per frame
-    hiResCtx.drawImage(srcElement, 0, 0, DISPLAY_W, DISPLAY_H);
+    // Copy current source to hiResCanvas (640x480) once per frame, applying EIS shift if active
+    if (eisDx !== 0 || eisDy !== 0) {
+      hiResCtx.fillStyle = '#070a0f';
+      hiResCtx.fillRect(0, 0, DISPLAY_W, DISPLAY_H);
+      hiResCtx.drawImage(srcElement, -eisDx * 2, -eisDy * 2, DISPLAY_W, DISPLAY_H);
+    } else {
+      hiResCtx.drawImage(srcElement, 0, 0, DISPLAY_W, DISPLAY_H);
+    }
 
     // Draw Diff Canvas
     diffCtx.imageSmoothingEnabled = false;
@@ -1892,7 +1992,7 @@
         ctx.shadowBlur = 0;
         const pct = Math.round(att * 100);
         const label = reg.isDefaultCenter
-          ? `★ 默认中心 5% (${Math.round(reg.cx)},${Math.round(reg.cy)})`
+          ? `★ 預設中心 5% (${Math.round(reg.cx)},${Math.round(reg.cy)})`
           : `${isPrimary ? '★ ' : ''}#${reg.id || idx + 1} (${Math.round(reg.cx)},${Math.round(reg.cy)}) ${pct}%`;
         const lx = Math.max(4, Math.min(DISPLAY_W - 165, reg.cx - 56));
         const ly = Math.max(16, (style === 'box' || useHull ? reg.y - 8 : reg.cy - reg.radius - 8));
@@ -1956,10 +2056,10 @@
   // Render live cutout cards
   function renderLiveCutouts() {
     const tracks = state.focusTracks;
-    cutoutCountBadge.textContent = `${tracks.length} 个活跃扣图`;
+    cutoutCountBadge.textContent = `${tracks.length} 個活躍扣圖`;
 
     if (tracks.length === 0) {
-      liveCutoutsGrid.innerHTML = '<div class="cutouts-empty">暂无活跃专注区，画面出现变化后将自动扣出高解析度区域</div>';
+      liveCutoutsGrid.innerHTML = '<div class="cutouts-empty">尚無活躍專注區，畫面出現變化後將自動扣出高解析度區域</div>';
       return;
     }
 
@@ -1976,15 +2076,15 @@
       thumbWrap.appendChild(cutCanvas);
 
       const titleText = tr.isDefaultCenter
-        ? '★ 默认中心 5%'
-        : `${tr.isPrimary ? '★ 主专注 ' : ''}区域 #${tr.id}`;
+        ? '★ 預設中心 5%'
+        : `${tr.isPrimary ? '★ 主專注 ' : ''}區域 #${tr.id}`;
 
       const meta = document.createElement('div');
       meta.className = 'cutout-meta';
       meta.innerHTML = `
         <div class="cutout-meta-top">
           <span>${titleText}</span>
-          <span>专注度 ${pct}%</span>
+          <span>專注度 ${pct}%</span>
         </div>
         <div>中心: (${Math.round(tr.cx)}, ${Math.round(tr.cy)}) · ${cw}×${ch}px</div>
         <div class="attention-bar">
@@ -1994,7 +2094,7 @@
 
       const saveBtn = document.createElement('button');
       saveBtn.className = 'btn btn-sm btn-secondary';
-      saveBtn.textContent = '保存此扣图 (PNG)';
+      saveBtn.textContent = '保存此扣圖 (PNG)';
       saveBtn.addEventListener('click', () => {
         downloadDataUrl(cutCanvas.toDataURL('image/png'), `cutout_${tr.id}_${Date.now()}.png`);
       });
@@ -2068,7 +2168,7 @@
 
       const saveBtn = document.createElement('button');
       saveBtn.className = 'btn btn-sm btn-primary';
-      saveBtn.textContent = '下载 PNG';
+      saveBtn.textContent = '下載 PNG';
       saveBtn.addEventListener('click', () => {
         downloadDataUrl(snap.dataUrl, `snapshot_${snap.id}_${idx + 1}.png`);
       });
@@ -2110,25 +2210,25 @@
       primaryPanel.classList.remove('hidden');
       overlayPanel.classList.remove('hidden');
       maskPanel.classList.add('hidden');
-      primaryTitle.textContent = '实时画面 + 变化圈选';
+      primaryTitle.textContent = '即時畫面 + 變化圈選';
     } else if (mode === 'triple') {
       canvasGrid.classList.add('triple');
       primaryPanel.classList.remove('hidden');
       overlayPanel.classList.remove('hidden');
       maskPanel.classList.remove('hidden');
-      primaryTitle.textContent = '实时画面 + 变化圈选';
+      primaryTitle.textContent = '即時畫面 + 變化圈選';
     } else if (mode === 'overlayOnly') {
       canvasGrid.classList.add('single');
       primaryPanel.classList.remove('hidden');
       overlayPanel.classList.add('hidden');
       maskPanel.classList.add('hidden');
-      primaryTitle.textContent = '前帧反向与后帧叠图 + 变化圈选';
+      primaryTitle.textContent = '前幀反向與後幀疊圖 + 變化圈選';
     } else if (mode === 'liveOnly') {
       canvasGrid.classList.add('single');
       primaryPanel.classList.remove('hidden');
       overlayPanel.classList.add('hidden');
       maskPanel.classList.add('hidden');
-      primaryTitle.textContent = '实时画面 + 变化圈选';
+      primaryTitle.textContent = '即時畫面 + 變化圈選';
     }
   }
 
@@ -2150,7 +2250,7 @@
   btnPause.addEventListener('click', () => {
     if (!state.running) return;
     state.paused = !state.paused;
-    btnPause.textContent = state.paused ? '继续画面' : '暂停画面';
+    btnPause.textContent = state.paused ? '繼續畫面' : '暫停畫面';
     statusDot.classList.toggle('paused', state.paused);
     statusDot.classList.toggle('active', !state.paused);
     if (state.mode === 'video') {
@@ -2184,7 +2284,7 @@
 
   frameGapSlider.addEventListener('input', () => {
     const gap = parseInt(frameGapSlider.value, 10) || 1;
-    frameGapValue.textContent = `${gap} 帧 (t-${gap})`;
+    frameGapValue.textContent = `${gap} 幀 (t-${gap})`;
   });
 
   simNoiseSlider.addEventListener('input', () => {
@@ -2213,7 +2313,7 @@
 
   fatigueTimeSlider.addEventListener('input', () => {
     const val = parseFloat(fatigueTimeSlider.value);
-    fatigueTimeValue.textContent = val === 0 ? '关闭' : `${val.toFixed(1)} s`;
+    fatigueTimeValue.textContent = val === 0 ? '關閉' : `${val.toFixed(1)} s`;
   });
 
   contrastWeightSlider.addEventListener('input', () => {
