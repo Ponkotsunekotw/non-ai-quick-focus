@@ -75,6 +75,8 @@
 
   // Pre-allocated typed arrays for zero-GC CCL, contour attention & long-term average overlay
   const binaryMask = new Uint8Array(ANALYZE_PIXELS);
+  const prevRawBinaryMask = new Uint8Array(ANALYZE_PIXELS);
+  const currRawBinaryMask = new Uint8Array(ANALYZE_PIXELS);
   const cleanBinaryMask = new Uint8Array(ANALYZE_PIXELS);
   const dilatedMask = new Uint8Array(ANALYZE_PIXELS);
   const horizSum = new Uint8Array(ANALYZE_PIXELS);
@@ -121,6 +123,7 @@
   const hullPadValue = document.getElementById('hullPadValue');
   const frameGapSlider = document.getElementById('frameGapSlider');
   const frameGapValue = document.getElementById('frameGapValue');
+  const chkTemporalMask = document.getElementById('chkTemporalMask');
   const chkEIS = document.getElementById('chkEIS');
   const densityFilterSelect = document.getElementById('densityFilterSelect');
   const densityKernelSlider = document.getElementById('densityKernelSlider');
@@ -293,9 +296,11 @@
     state.bgUninvertPendingSince = 0;
     state.smoothedNoise = 0;
     state.adaptiveKernel = 5;
+    state.hasPrevRawMask = false;
     sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
+    prevRawBinaryMask.fill(0);
     cleanBinaryMask.fill(0);
     longAvgMotion.fill(0);
 
@@ -399,9 +404,11 @@
     state.bgUninvertPendingSince = 0;
     state.smoothedNoise = 0;
     state.adaptiveKernel = 5;
+    state.hasPrevRawMask = false;
     sceneModeBadge.textContent = '標準前景模式';
     sceneModeBadge.classList.remove('badge-alert');
     attentionMap.fill(0);
+    prevRawBinaryMask.fill(0);
     cleanBinaryMask.fill(0);
     longAvgMotion.fill(0);
 
@@ -1080,6 +1087,54 @@
           }
         }
       }
+
+      // Temporal 2-Frame Persistence Gate (T AND T-1):
+      // Only keep binary mask pixels that appear in both current frame and previous frame
+      currRawBinaryMask.set(binaryMask);
+      if (chkTemporalMask.checked && state.hasPrevRawMask) {
+        let keptCount = 0;
+        if (usePanComp) {
+          const compDx = panShift.dx;
+          const compDy = panShift.dy;
+          for (let y = 0; y < ANALYZE_H; y++) {
+            const py = y - compDy;
+            const rowOff = y * ANALYZE_W;
+            const pRowOff = py * ANALYZE_W;
+            const inY = py >= 0 && py < ANALYZE_H;
+            for (let x = 0; x < ANALYZE_W; x++) {
+              const p = rowOff + x;
+              if (currRawBinaryMask[p] === 0) continue;
+              const px = x - compDx;
+              const persist = inY && px >= 0 && px < ANALYZE_W && prevRawBinaryMask[pRowOff + px] === 1;
+              if (persist) {
+                keptCount++;
+              } else {
+                binaryMask[p] = 0;
+                const i = p * 4;
+                maskOut[i] = 12;
+                maskOut[i + 1] = 16;
+                maskOut[i + 2] = 22;
+              }
+            }
+          }
+        } else {
+          for (let p = 0; p < ANALYZE_PIXELS; p++) {
+            if (currRawBinaryMask[p] === 0) continue;
+            if (prevRawBinaryMask[p] === 1) {
+              keptCount++;
+            } else {
+              binaryMask[p] = 0;
+              const i = p * 4;
+              maskOut[i] = 12;
+              maskOut[i + 1] = 16;
+              maskOut[i + 2] = 22;
+            }
+          }
+        }
+        changedPixelCount = keptCount;
+      }
+      prevRawBinaryMask.set(currRawBinaryMask);
+      state.hasPrevRawMask = true;
 
       // Separable KxK Local Density Filter (supports 3x3, 4x4, 5x5, 6x6...9x9, NO dilation):
       // erases sparse jitter edges while keeping surviving pixels at their exact original positions
