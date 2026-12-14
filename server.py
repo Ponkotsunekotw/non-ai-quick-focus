@@ -21,7 +21,7 @@ def main():
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
         url = f"http://127.0.0.1:{PORT}/index.html"
-        print(f"純數學專注區識別系統已啟動: {url}")
+        print(f"Non-AI Quick Focus 已啟動: {url}")
         print("按 Ctrl+C 停止服務")
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         try:

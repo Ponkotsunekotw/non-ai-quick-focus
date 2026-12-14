@@ -636,25 +636,27 @@
       }
     }
 
-    const margin = 10;
+    const margin = 12;
     let zeroSadX = 0;
     for (let x = margin; x < ANALYZE_W - margin; x += 2) {
       zeroSadX += Math.abs(colCurr[x] - colPrev[x]);
     }
     let bestDx = 0;
     let bestSadX = zeroSadX;
-    for (let dx = -6; dx <= 6; dx++) {
-      if (dx === 0) continue;
-      let sad = 0;
-      for (let x = margin; x < ANALYZE_W - margin; x += 2) {
-        sad += Math.abs(colCurr[x] - colPrev[x - dx]);
+    if (zeroSadX > 180) {
+      for (let dx = -6; dx <= 6; dx++) {
+        if (dx === 0) continue;
+        let sad = 0;
+        for (let x = margin; x < ANALYZE_W - margin; x += 2) {
+          sad += Math.abs(colCurr[x] - colPrev[x - dx]);
+        }
+        if (sad < bestSadX) {
+          bestSadX = sad;
+          bestDx = dx;
+        }
       }
-      if (sad < bestSadX) {
-        bestSadX = sad;
-        bestDx = dx;
-      }
+      if (bestSadX >= zeroSadX * 0.68) bestDx = 0;
     }
-    if (bestSadX >= zeroSadX * 0.82) bestDx = 0;
 
     let zeroSadY = 0;
     for (let y = margin; y < ANALYZE_H - margin; y += 6) {
@@ -662,18 +664,40 @@
     }
     let bestDy = 0;
     let bestSadY = zeroSadY;
-    for (let dy = -6; dy <= 6; dy++) {
-      if (dy === 0) continue;
-      let sad = 0;
-      for (let y = margin; y < ANALYZE_H - margin; y += 6) {
-        sad += Math.abs(rowCurr[y] - rowPrev[y - dy]);
+    if (zeroSadY > 180) {
+      for (let dy = -6; dy <= 6; dy++) {
+        if (dy === 0) continue;
+        let sad = 0;
+        for (let y = margin; y < ANALYZE_H - margin; y += 6) {
+          sad += Math.abs(rowCurr[y] - rowPrev[y - dy]);
+        }
+        if (sad < bestSadY) {
+          bestSadY = sad;
+          bestDy = dy;
+        }
       }
-      if (sad < bestSadY) {
-        bestSadY = sad;
-        bestDy = dy;
+      if (bestSadY >= zeroSadY * 0.68) bestDy = 0;
+    }
+
+    if (bestDx === 0 && bestDy === 0) return { dx: 0, dy: 0 };
+
+    // 2D Pixel-Diff Verification: confirm global pixel difference actually drops by >= 25%
+    // (prevents local moving objects or sensor noise from causing EIS self-jitter)
+    let zeroPixSad = 0;
+    let shiftPixSad = 0;
+    for (let y = 16; y < ANALYZE_H - 16; y += 20) {
+      const sy = y + bestDy;
+      for (let x = 16; x < ANALYZE_W - 16; x += 24) {
+        const sx = x + bestDx;
+        const pi = (y * ANALYZE_W + x) * 4;
+        const si = (sy * ANALYZE_W + sx) * 4;
+        zeroPixSad += Math.abs(curr[pi] - prev[pi]) + Math.abs(curr[pi + 1] - prev[pi + 1]) + Math.abs(curr[pi + 2] - prev[pi + 2]);
+        shiftPixSad += Math.abs(curr[si] - prev[pi]) + Math.abs(curr[si + 1] - prev[pi + 1]) + Math.abs(curr[si + 2] - prev[pi + 2]);
       }
     }
-    if (bestSadY >= zeroSadY * 0.82) bestDy = 0;
+    if (zeroPixSad < 400 || shiftPixSad >= zeroPixSad * 0.75) {
+      return { dx: 0, dy: 0 };
+    }
 
     return { dx: bestDx, dy: bestDy };
   }
@@ -1173,10 +1197,10 @@
       renderLiveCutouts(now);
     }
 
-    // 5. Update ring buffer & previous frame (unless Reference Lock is active)
+    // 5. Update ring buffer & previous frame with UNSHIFTED rawCurr so EIS never creates a feedback loop
     if (!state.refLocked) {
-      state.prevFrame.set(curr);
-      frameRing[frameRingHead].set(curr);
+      state.prevFrame.set(rawCurr);
+      frameRing[frameRingHead].set(rawCurr);
       frameRingHead = (frameRingHead + 1) % MAX_FRAME_GAP;
       if (frameRingCount < MAX_FRAME_GAP) frameRingCount++;
     }
