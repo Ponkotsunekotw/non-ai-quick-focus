@@ -1056,11 +1056,10 @@
         }
       }
 
-      // Separable 5x5 Morphological Opening (5x5 Erode -> 5x5 Dilate):
-      // eliminates continuous 1px-2px camera edge-jitter lines in <0.4ms
-      const runAntiJitterOpening = (erodeThresh = 14) => {
+      // Separable 5x5 Local Density Filter (NO dilation):
+      // erases sparse 1-2px jitter edges while keeping surviving pixels at their exact original positions
+      const runAntiJitterDensityFilter = (densityThresh = 14) => {
         horizSum.fill(0);
-        dilatedMask.fill(0);
 
         // 1. Horizontal 5-tap sum
         for (let y = 0; y < ANALYZE_H; y++) {
@@ -1072,42 +1071,23 @@
           }
         }
 
-        // 2. Vertical 5-tap sum -> 5x5 Erosion
-        for (let y = 2; y < ANALYZE_H - 2; y++) {
-          const rowOff = y * ANALYZE_W;
-          for (let x = 2; x < ANALYZE_W - 2; x++) {
-            const p = rowOff + x;
-            if (binaryMask[p] === 0) continue;
-            const sum5x5 =
-              horizSum[p - ANALYZE_W * 2] + horizSum[p - ANALYZE_W] + horizSum[p] +
-              horizSum[p + ANALYZE_W] + horizSum[p + ANALYZE_W * 2];
-            if (sum5x5 >= erodeThresh) dilatedMask[p] = 1;
-          }
-        }
-
-        // 3. Horizontal 5-tap OR
-        horizSum.fill(0);
-        for (let y = 2; y < ANALYZE_H - 2; y++) {
-          const rowOff = y * ANALYZE_W;
-          for (let x = 2; x < ANALYZE_W - 2; x++) {
-            const p = rowOff + x;
-            horizSum[p] =
-              dilatedMask[p - 2] | dilatedMask[p - 1] | dilatedMask[p] | dilatedMask[p + 1] | dilatedMask[p + 2];
-          }
-        }
-
-        // 4. Vertical 5-tap OR -> 5x5 Dilation
+        // 2. Vertical 5-tap sum -> keep pixel only if 5x5 neighborhood has >= densityThresh active pixels
         changedPixelCount = 0;
-        for (let y = 2; y < ANALYZE_H - 2; y++) {
+        for (let y = 0; y < ANALYZE_H; y++) {
           const rowOff = y * ANALYZE_W;
-          for (let x = 2; x < ANALYZE_W - 2; x++) {
+          const inBoundsY = y >= 2 && y < ANALYZE_H - 2;
+          for (let x = 0; x < ANALYZE_W; x++) {
             const p = rowOff + x;
             const i = p * 4;
-            const hasCore =
-              horizSum[p - ANALYZE_W * 2] | horizSum[p - ANALYZE_W] | horizSum[p] |
-              horizSum[p + ANALYZE_W] | horizSum[p + ANALYZE_W * 2];
-            binaryMask[p] = hasCore;
-            if (hasCore) {
+            let keep = 0;
+            if (inBoundsY && x >= 2 && x < ANALYZE_W - 2 && binaryMask[p] === 1) {
+              const sum5x5 =
+                horizSum[p - ANALYZE_W * 2] + horizSum[p - ANALYZE_W] + horizSum[p] +
+                horizSum[p + ANALYZE_W] + horizSum[p + ANALYZE_W * 2];
+              if (sum5x5 >= densityThresh) keep = 1;
+            }
+            binaryMask[p] = keep;
+            if (keep) {
               changedPixelCount++;
               maskOut[i] = 255;
               maskOut[i + 1] = 80;
@@ -1123,13 +1103,13 @@
 
       const antiJitterMode = antiJitterSelect.value;
       if (antiJitterMode === 'standard' || antiJitterMode === 'strong') {
-        runAntiJitterOpening(antiJitterMode === 'strong' ? 19 : 14);
+        runAntiJitterDensityFilter(antiJitterMode === 'strong' ? 19 : 14);
       }
 
       // PRIORITY 3: Normal / Pan-Compensated Region Extraction
       regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
 
-      // Dynamic 5x5 Anti-Jitter: trigger based on full-frame coverage, multi-region scatter, or thin-edge outline density
+      // Dynamic 5x5 Density Filter: trigger based on full-frame coverage, multi-region scatter, or thin-edge outline density
       if ((antiJitterMode === 'auto' || antiJitterMode === 'eis_auto') && regions.length > 0) {
         let maxCov = 0;
         let totalCov = 0;
@@ -1139,7 +1119,6 @@
           const cov = boxArea / frameArea;
           totalCov += cov;
           if (cov > maxCov) maxCov = cov;
-          // Hollow 1-2px edge-jitter outline has large bounding box but very low pixel fill density (< 24%)
           const fillRatio = (r.pixelCount * 4) / Math.max(1, boxArea);
           if (cov >= 0.04 && fillRatio < 0.24) {
             hasThinEdgeOutline = true;
@@ -1147,7 +1126,7 @@
         }
         const manyScattered = regions.length >= 5 && rawChangedRatio < 0.16;
         if (maxCov >= 0.50 || totalCov >= 0.55 || hasThinEdgeOutline || manyScattered) {
-          runAntiJitterOpening(14);
+          runAntiJitterDensityFilter(14);
           regions = findAndMergeRegions(normalMinArea, scaledMergeDist, curr, meanR, meanG, meanB);
         }
       }

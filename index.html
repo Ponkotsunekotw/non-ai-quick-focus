@@ -200,13 +200,13 @@
           <div class="field">
             <label for="antiJitterSelect">電子防抖與邊緣抑噪 (EIS)</label>
             <select id="antiJitterSelect">
-              <option value="eis_auto" selected>EIS 電子防抖 + 動態 5×5 開運算 (推薦)</option>
+              <option value="eis_auto" selected>EIS 電子防抖 + 動態 5×5 密度抹除 (推薦)</option>
               <option value="eis_only">僅底層 EIS 電子防抖 (±6px)</option>
-              <option value="auto">僅動態 5×5 形態學開運算</option>
+              <option value="auto">僅動態 5×5 密度抹除 (只刪不膨脹)</option>
               <option value="off">關閉</option>
             </select>
             <p class="help-text">
-              先透過底層 EIS 消除微幅手抖；若偵測到全畫面覆蓋、多區分散碎塊或中空細邊反差輪廓，動態啟動 5×5 開運算徹底抹除 1–2 px 抖動細邊。
+              先透過底層 EIS 消除微幅手抖；若偵測到大面積覆蓋、多區分散或中空細邊輪廓，動態啟動 5×5 局部密度過濾（只抹除稀疏細邊、不做膨脹避免大色塊暈點）。
             </p>
           </div>
 
