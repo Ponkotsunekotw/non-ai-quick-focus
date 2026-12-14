@@ -165,6 +165,7 @@
   const bgInvertRatioValue = document.getElementById('bgInvertRatioValue');
   const stationaryCapSlider = document.getElementById('stationaryCapSlider');
   const stationaryCapValue = document.getElementById('stationaryCapValue');
+  const chkPanComp = document.getElementById('chkPanComp');
   const chkPanBias = document.getElementById('chkPanBias');
   const sceneModeBadge = document.getElementById('sceneModeBadge');
 
@@ -1019,7 +1020,7 @@
       }
       state.lastPanSign = panSign;
 
-      usePanComp = chkPanBias.checked && !state.refLocked && state.panStreak >= 2 && panMag >= 3;
+      usePanComp = chkPanComp.checked && !state.refLocked && state.panStreak >= 2 && panMag >= 3;
       if (usePanComp) {
         const compDx = panShift.dx;
         const compDy = panShift.dy;
@@ -1253,7 +1254,7 @@
     if (state.bgInverted) {
       sceneModeBadge.textContent = '⚡ 背景高速運動 · 反選靜止前景';
       sceneModeBadge.classList.add('badge-alert');
-    } else if (chkPanBias.checked && smoothedPanMag > 2.0) {
+    } else if (chkPanComp.checked && smoothedPanMag > 2.0) {
       const dirLabel = Math.abs(state.panDx) >= Math.abs(state.panDy)
         ? (state.panDx > 0 ? '⬅️ 鏡頭左轉 · 左側新畫面優先' : '➡️ 鏡頭右轉 · 右側新畫面優先')
         : (state.panDy > 0 ? '⬆️ 鏡頭上仰 · 上方新畫面優先' : '⬇️ 鏡頭下俯 · 下方新畫面優先');
