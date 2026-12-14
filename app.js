@@ -166,6 +166,7 @@
   const stationaryCapSlider = document.getElementById('stationaryCapSlider');
   const stationaryCapValue = document.getElementById('stationaryCapValue');
   const chkPanComp = document.getElementById('chkPanComp');
+  const chkPanSalientRescue = document.getElementById('chkPanSalientRescue');
   const chkPanBias = document.getElementById('chkPanBias');
   const sceneModeBadge = document.getElementById('sceneModeBadge');
 
@@ -1026,6 +1027,25 @@
         const compDy = panShift.dy;
         changedPixelCount = 0;
 
+        // Compute frame-wide mean color salience so high-contrast targets moving
+        // at the same speed as the panning background can be rescued instead of erased.
+        const useSalientRescue = chkPanSalientRescue.checked;
+        let salienceRescueThresh = 999;
+        if (useSalientRescue) {
+          let sumSal = 0;
+          let salSamples = 0;
+          for (let p = 0; p < ANALYZE_PIXELS; p += 4) {
+            const idx = p * 4;
+            const sr = curr[idx] > meanR ? curr[idx] - meanR : meanR - curr[idx];
+            const sg = curr[idx + 1] > meanG ? curr[idx + 1] - meanG : meanG - curr[idx + 1];
+            const sb = curr[idx + 2] > meanB ? curr[idx + 2] - meanB : meanB - curr[idx + 2];
+            sumSal += (sr + sg + sb) * 0.333333;
+            salSamples++;
+          }
+          const meanSalience = sumSal / Math.max(1, salSamples);
+          salienceRescueThresh = Math.max(26, meanSalience * 2.1 + 14);
+        }
+
         for (let y = 0; y < ANALYZE_H; y++) {
           const sy = compDy !== 0 ? Math.max(0, Math.min(ANALYZE_H - 1, y - compDy)) : y;
           const rowOff = y * ANALYZE_W;
@@ -1054,7 +1074,18 @@
             const db = bCurr > bPrev ? bCurr - bPrev : bPrev - bCurr;
             const delta = (dr + dg + db) * 0.333333;
 
-            if (delta > tolerance) {
+            let keepPixel = delta > tolerance;
+            if (!keepPixel && useSalientRescue && frameDelta[p] > tolerance) {
+              const sr = rCurr > meanR ? rCurr - meanR : meanR - rCurr;
+              const sg = gCurr > meanG ? gCurr - meanG : meanG - gCurr;
+              const sb = bCurr > meanB ? bCurr - meanB : meanB - bCurr;
+              const salience = (sr + sg + sb) * 0.333333;
+              if (salience >= salienceRescueThresh) {
+                keepPixel = true;
+              }
+            }
+
+            if (keepPixel) {
               binaryMask[p] = 1;
               changedPixelCount++;
               maskOut[i] = 255;
